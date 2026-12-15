@@ -79,6 +79,8 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
   const [importOpen, setImportOpen] = useState(false);
   const [toastState, setToast] = useState<Toast>(null);
   const [menu, setMenu] = useState(false);
+  const menuRef = useRef(false);
+  menuRef.current = menu;
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [splitPct, setSplitPct] = useState(42);
   const [ready, setReady] = useState(false);
@@ -219,6 +221,7 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
   // Горячие клавиши.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && menuRef.current) { setMenu(false); return; }
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       const k = e.key.toLowerCase();
