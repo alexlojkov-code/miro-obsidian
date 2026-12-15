@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import type { BoardScene } from "@/db/schema";
 import { HttpError, newId } from "./api";
 import { cleanTitle, linkTargets, normTitle, parseTags, renameLinks, stripCode } from "@/lib/md";
-import { noteIdFromUrl } from "@/lib/note-url";
+import { noteIdFromUrl, noteUrl } from "@/lib/note-url";
 
 const { notes, boards, folders, noteLinks, noteTags, boardNotes, boardFiles } = schema;
 
@@ -171,6 +171,11 @@ function boardNoteIds(scene: BoardScene) {
       const nid = noteIdFromUrl(el.link);
       if (nid) ids.add(nid);
     }
+  }
+  // Карточки в заготовке (ещё не открытой доски): { customData: { noteCard: id } }.
+  for (const el of (scene.skeleton ?? []) as { customData?: { noteCard?: unknown } }[]) {
+    const nid = typeof el?.customData?.noteCard === "string" ? noteIdFromUrl(noteUrl(el.customData.noteCard)) : null;
+    if (nid) ids.add(nid);
   }
   return [...ids].slice(0, 1000);
 }

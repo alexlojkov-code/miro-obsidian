@@ -93,7 +93,12 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
       d.files.forEach((f) => uploaded.current.add(f.id));
       // Заготовка (шаблон): превращаем в настоящие элементы.
       if (d.board.scene.skeleton?.length && !d.board.scene.elements.length) {
-        d.board.scene.elements = convertToExcalidrawElements(d.board.scene.skeleton as never, { regenerateIds: false }) as ExcalidrawElement[];
+        d.board.scene.elements = (convertToExcalidrawElements(d.board.scene.skeleton as never, { regenerateIds: false }) as ExcalidrawElement[])
+          .map((el) => {
+            const nid = (el.customData as { noteCard?: unknown } | undefined)?.noteCard;
+            if (typeof nid !== "string") return el;
+            return { ...el, type: "embeddable", link: noteUrl(nid), customData: undefined, backgroundColor: "transparent", strokeColor: "transparent", strokeWidth: 0, roughness: 0, roundness: { type: 3 }, fillStyle: "solid" } as unknown as ExcalidrawElement;
+          });
         dirty.current = true;
       }
       const ids = d.board.scene.elements.map((e) => noteIdFromUrl(e.link)).filter(Boolean) as string[];
@@ -153,7 +158,9 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
   }, [id]);
 
   const onChange = useCallback((elements: readonly ExcalidrawElement[], st: AppState, files: BinaryFiles) => {
-    if (needFit.current) {
+    // Доска на скрытой вкладке (телефон) имеет нулевой размер: вписывать и запоминать вид рано.
+    const hidden = st.width < 50 || st.height < 50;
+    if (needFit.current && !hidden) {
       needFit.current = false;
       setTimeout(() => exApi.current?.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.8, animate: false }), 0);
     }
@@ -174,7 +181,7 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
     const nid = one ? noteIdFromUrl(one.link) : null;
     setSelectedNote((p) => (p === nid ? p : nid));
     // Вид (масштаб и место) помним на этом устройстве.
-    try { localStorage.setItem(VIEW_KEY(id), JSON.stringify({ scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom.value })); } catch {}
+    if (!hidden) try { localStorage.setItem(VIEW_KEY(id), JSON.stringify({ scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom.value })); } catch {}
   }, [id, save]);
 
   useEffect(() => {
@@ -269,7 +276,9 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
               initialData={{
                 elements: data.board.scene.elements,
                 appState: {
-                  viewBackgroundColor: (data.board.scene.appState?.viewBackgroundColor as string) ?? (theme === "dark" ? "#15181F" : "#F5F6F8"),
+                  // Тёмную тему Excalidraw рисует сам, инвертируя холст, поэтому фон всегда «бумажный».
+                  // Старые доски могли сохранить тёмный фон — он в светлой теме прятал текст.
+                  viewBackgroundColor: ((bg) => (!bg || bg === "#15181F" ? "#F5F6F8" : bg))(data.board.scene.appState?.viewBackgroundColor as string | undefined),
                   gridModeEnabled: Boolean(data.board.scene.appState?.gridModeEnabled),
                   currentItemRoughness: 0, currentItemFontFamily: 2, currentItemStrokeColor: "#1D222B",
                   ...(savedView ? { scrollX: savedView.scrollX, scrollY: savedView.scrollY, zoom: { value: savedView.zoom } } : {}),
