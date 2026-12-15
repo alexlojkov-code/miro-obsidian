@@ -8,10 +8,13 @@ import type { ExcalidrawImperativeAPI, AppState, BinaryFiles } from "@excalidraw
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { api, ApiError } from "./api";
 import { useWs } from "./Workspace";
-import { DND_NOTE, ItemMenu } from "./Sidebar";
-import { STICKY_COLORS, sticky } from "@/lib/templates";
+import { DND_NOTE } from "./Sidebar";
+import { STICKY_COLORS } from "@/lib/templates";
 import { noteIdFromUrl, noteUrl, NOTE_URL_PREFIX } from "@/lib/note-url";
 import * as I from "./icons";
+import { ContextBar, IList, PlusHandles, SectionsPanel, Toolbar, placeSticky, sectionAt, selectionOf, type Tool } from "./board/BoardUI";
+import { listSections, syncSections } from "./board/sections";
+import { runAction } from "./board/bridge";
 
 declare global { interface Window { EXCALIDRAW_ASSET_PATH?: string } }
 if (typeof window !== "undefined") window.EXCALIDRAW_ASSET_PATH = "/excalidraw/";
@@ -71,9 +74,16 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
   const [title, setTitle] = useState("");
   const [status, setStatus] = useState<"" | "dirty" | "saving" | "saved" | "error">("");
   const [msg, setMsg] = useState<{ text: string; err?: boolean; actions?: { label: string; run: () => void }[] } | null>(null);
-  const [colorMenu, setColorMenu] = useState<{ x: number; y: number } | null>(null);
   const [notePicker, setNotePicker] = useState(false);
-  const [selectedNote, setSelectedNote] = useState<string | null>(null);
+  const [tool, setTool] = useState("selection");
+  const [placing, setPlacing] = useState(false);
+  const [, setTick] = useState(0);
+  const [ready, setReady] = useState(false);
+  const raf = useRef(0);
+  const lastSync = useRef("");
+  const [showSections, setShowSections] = useState(() => { try { return localStorage.getItem("mo-sections") === "1"; } catch { return false; } });
+  const [styleOpen, setStyleOpen] = useState(false);
+  const [stickyColor, setStickyColor] = useState<string>(() => { try { return localStorage.getItem("mo-sticky") || STICKY_COLORS[0].bg; } catch { return STICKY_COLORS[0].bg; } });
   const exApi = useRef<ExcalidrawImperativeAPI | null>(null);
   const version = useRef(0);
   const savedSceneVersion = useRef(-1);
@@ -82,7 +92,6 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
   const saving = useRef(false);
   const dirty = useRef(false);
   const hostRef = useRef<HTMLDivElement>(null);
-  const lastColor = useRef<string>(STICKY_COLORS[0].bg);
   const needFit = useRef(false);
 
   useEffect(() => {
@@ -175,11 +184,21 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
         timer.current = window.setTimeout(() => void save(), 1000);
       }
     }
-    // Выделена одна карточка заметки — покажем кнопку «Открыть».
-    const sel = Object.keys(st.selectedElementIds).filter((k) => st.selectedElementIds[k]);
-    const one = sel.length === 1 ? elements.find((e) => e.id === sel[0]) : undefined;
-    const nid = one ? noteIdFromUrl(one.link) : null;
-    setSelectedNote((p) => (p === nid ? p : nid));
+    // Разделы: подложки догоняют рамки, безымянные получают название.
+    const syncKey = `${v}:${st.newElement?.id ?? ""}`;
+    if (syncKey !== lastSync.current) {
+      lastSync.current = syncKey;
+      queueMicrotask(() => {
+        const ex = exApi.current;
+        if (!ex) return;
+        const fix = syncSections(ex.getSceneElementsIncludingDeleted(), ex.getAppState().newElement?.id ?? null);
+        if (fix) ex.updateScene({ elements: fix, captureUpdate: CaptureUpdateAction.NEVER });
+      });
+    }
+    setTool((t) => (t === st.activeTool.type ? t : st.activeTool.type));
+    // Панели над выделением перерисовываем не чаще кадра.
+    cancelAnimationFrame(raf.current);
+    raf.current = requestAnimationFrame(() => setTick((x) => (x + 1) % 1e6));
     // Вид (масштаб и место) помним на этом устройстве.
     if (!hidden) try { localStorage.setItem(VIEW_KEY(id), JSON.stringify({ scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom.value })); } catch {}
   }, [id, save]);
@@ -202,14 +221,6 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
       appState: select ? { selectedElementIds: Object.fromEntries(els.filter((e) => !("containerId" in e && e.containerId)).map((e) => [e.id, true])) } as never : undefined,
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
-  }
-  function addSticky(bg: string) {
-    lastColor.current = bg;
-    const c = center();
-    const jitter = () => Math.round((Math.random() - 0.5) * 60);
-    addElements(convertToExcalidrawElements([sticky(c.x - 90 + jitter(), c.y - 90 + jitter(), "", bg) as never]) as ExcalidrawElement[]);
-    exApi.current!.setActiveTool({ type: "selection" });
-    wsRef.current.toast("Стикер добавлен — дважды щёлкните, чтобы написать");
   }
   const addNoteCard = useCallback((noteId: string, at?: { x: number; y: number }) => {
     const ex = exApi.current;
@@ -250,6 +261,41 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
     catch (e) { ws.toast((e as Error).message); setTitle(data!.board.title); }
   }
 
+  // ─── Инструменты ───
+  function pickTool(t: Tool) {
+    const ex = exApi.current;
+    if (!ex) return;
+    if (t === "sticky") { setPlacing((v) => !v); ex.setActiveTool({ type: "selection" }); return; }
+    setPlacing(false);
+    if (t === "note") { setNotePicker(true); return; }
+    ex.setActiveTool((t === "image" ? { type: "image", insertOnCanvasDirectly: true } : { type: t }) as never);
+  }
+  function chooseStickyColor(c: string) {
+    setStickyColor(c);
+    try { localStorage.setItem("mo-sticky", c); } catch {}
+  }
+  function toggleSections(v: boolean) {
+    setShowSections(v);
+    try { localStorage.setItem("mo-sections", v ? "1" : "0"); } catch {}
+  }
+  // N — стикер, Esc — отменить размещение.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const ex = exApi.current;
+      if (!ex || !hostRef.current?.isConnected || hostRef.current.offsetWidth === 0) return;
+      const t = e.target as HTMLElement;
+      if (t.closest("input, textarea, [contenteditable=true], .cm-editor") || ex.getAppState().editingTextElement) return;
+      if (e.key === "Escape" && placing) { setPlacing(false); return; }
+      if ((e.key === "n" || e.key === "т") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (!t.closest(".board-host") && t !== document.body) return;
+        e.preventDefault(); setPlacing(true); ex.setActiveTool({ type: "selection" });
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [placing]);
+  const sectionsCount = exApi.current ? listSections(exApi.current.getSceneElements()).length : 0;
+
   if (err) return <div className="empty-state"><h2>Доска не открылась</h2><p>{err}</p><button className="btn" onClick={() => location.reload()}>Повторить</button></div>;
 
   const savedView = (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY(id)) ?? "null"); } catch { return null; } })();
@@ -261,15 +307,20 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
         <input className="tree-rename" style={{ flex: 1, border: 0, background: "transparent", fontWeight: 600, height: 30, fontSize: 14 }} value={title} aria-label="Название доски" maxLength={200}
           onChange={(e) => setTitle(e.target.value)} onBlur={(e) => void rename(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setTitle(data?.board.title ?? ""); e.currentTarget.blur(); } }} />
         <span className={"status" + (status === "error" ? " err" : "")} aria-live="polite">{statusLabel}</span>
+        <button className="btn sm ghost sec-toggle" aria-pressed={showSections} onClick={() => toggleSections(!showSections)} title="Список разделов доски">
+          <IList width={16} height={16} />Разделы{sectionsCount ? <span className="count">{sectionsCount}</span> : null}
+        </button>
         <button className="icon-btn" onClick={() => void ws.remove("board", id, title)} title="В корзину" aria-label="Доску в корзину"><I.ITrash /></button>
         <button className="icon-btn" onClick={ws.closeBoard} title="Закрыть доску" aria-label="Закрыть доску"><I.IClose /></button>
       </div>
       <div style={{ position: "relative", flex: 1, minHeight: 0 }} ref={hostRef} onDragOverCapture={onDragOver} onDropCapture={onDrop}>
         {!data ? <div className="empty-state">Открываю доску…</div> : (
-          <div className="board-host">
+          <div className={"board-host" + (styleOpen ? " show-style" : "")}>
             <Excalidraw
               excalidrawAPI={(a) => {
                 exApi.current = a;
+                setTimeout(() => setReady(true), 0);
+                if (process.env.NODE_ENV === "development") (window as unknown as { __ex: unknown }).__ex = a;
                 // Первый раз на этом устройстве — вписать всё содержимое в экран (после монтирования, в onChange).
                 needFit.current = !savedView && data.board.scene.elements.length > 0;
               }}
@@ -310,23 +361,31 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
             </Excalidraw>
           </div>
         )}
-        {data && (
-          <div className="board-tools" role="toolbar" aria-label="Стикеры и заметки">
-            <button className="icon-btn" title="Стикер (последний цвет)" aria-label="Добавить стикер" onClick={() => addSticky(lastColor.current)}
-              onContextMenu={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setColorMenu({ x: r.right + 6, y: r.top - 160 }); }}>
-              <I.ISticky />
-            </button>
-            <button className="icon-btn" title="Цвет стикера" aria-label="Выбрать цвет стикера" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setColorMenu({ x: r.right + 6, y: Math.max(8, r.top - 200) }); }}>
-              <span className="sw" style={{ background: lastColor.current }} />
-            </button>
-            <button className="icon-btn" title="Положить заметку на доску" aria-label="Положить заметку на доску" onClick={() => setNotePicker(true)}><I.INote /></button>
-          </div>
-        )}
-        {selectedNote && (
-          <button className="btn primary sm" style={{ position: "absolute", left: "50%", bottom: 70, transform: "translateX(-50%)", zIndex: 5 }} onClick={() => ws.openNote(selectedNote)}>
-            <I.IOpen width={14} />Открыть заметку
-          </button>
-        )}
+        {data && ready && exApi.current && (() => {
+          const ex = exApi.current;
+          const ctx = { ex, host: hostRef.current };
+          const st = ex.getAppState();
+          const sel = selectionOf(ex);
+          return <>
+            <Toolbar active={placing ? "sticky" : tool} onTool={pickTool} stickyColor={stickyColor} onStickyColor={chooseStickyColor}
+              onUndo={() => runAction(ex, hostRef.current, "undo")} onRedo={() => runAction(ex, hostRef.current, "redo")}
+              onSearch={() => runAction(ex, hostRef.current, "searchMenu")}
+              onExport={() => ex.updateScene({ appState: { openDialog: { name: "imageExport" } } as never })} />
+            {placing && (
+              <div className="place-layer" aria-hidden onClick={(e) => {
+                const p = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, ex.getAppState());
+                setPlacing(false);
+                placeSticky(ctx, p, stickyColor, sectionAt(ex, p));
+              }} />
+            )}
+            <div className="sel-layer">
+              <PlusHandles ctx={ctx} st={st} sel={sel} />
+              <ContextBar ctx={ctx} st={st} sel={sel} onOpenNote={(nid) => ws.openNote(nid)} styleOpen={styleOpen}
+                onToggleStyle={() => setStyleOpen((v) => !v)} onSticky={chooseStickyColor} />
+            </div>
+            {showSections && <SectionsPanel ctx={ctx} els={ex.getSceneElements()} onClose={() => toggleSections(false)} />}
+          </>;
+        })()}
         {msg && (
           <div className={"board-msg" + (msg.err ? " err" : "")} role="status">
             {msg.text}
@@ -335,15 +394,6 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
           </div>
         )}
       </div>
-      {colorMenu && (
-        <>
-          <div style={{ position: "fixed", inset: 0, zIndex: 59 }} onClick={() => setColorMenu(null)} />
-          <ItemMenu x={colorMenu.x} y={colorMenu.y} onClose={() => setColorMenu(null)} items={STICKY_COLORS.map((c) => ({
-            label: c.name, icon: <span className="sw" style={{ display: "block", width: 16, height: 16, borderRadius: 4, background: c.bg, border: "1px solid rgba(0,0,0,.12)" }} />,
-            run: () => { setColorMenu(null); addSticky(c.bg); },
-          }))} />
-        </>
-      )}
       {notePicker && <NotePicker onClose={() => setNotePicker(false)} onPick={(nid) => { setNotePicker(false); addNoteCard(nid); }} />}
     </>
   );
