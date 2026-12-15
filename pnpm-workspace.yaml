@@ -1,0 +1,7 @@
+# Скрипты установки этим пакетам не нужны (бинарники приходят готовыми). pnpm 12 требует решить явно.
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+  "@parcel/watcher": false
+  "@swc/core": false
+  esbuild: false

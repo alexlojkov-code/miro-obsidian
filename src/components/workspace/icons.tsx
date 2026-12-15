@@ -1,0 +1,31 @@
+/** Простые линейные иконки 24×24, цвет — currentColor. */
+const P = (d: React.ReactNode) => function Icon(props: React.SVGProps<SVGSVGElement>) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>{d}</svg>;
+};
+export const INote = P(<><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h4" /></>);
+export const IBoard = P(<><rect x="3" y="4" width="18" height="16" rx="2" /><rect x="6.5" y="7.5" width="5" height="5" /><path d="M14 9h4M14 13h3M7 16.5h9" /></>);
+export const IFolder = P(<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />);
+export const IFolderOpen = P(<><path d="M3 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v1" /><path d="M3 18l2.5-7h16L19 18z" /></>);
+export const ISearch = P(<><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></>);
+export const IGraph = P(<><circle cx="6" cy="7" r="2.2" /><circle cx="17" cy="6" r="2.2" /><circle cx="12" cy="17" r="2.2" /><circle cx="19" cy="15" r="1.6" /><path d="M8 7.6 15 6.4M7 9l4 6.2M16.2 8 13 15M14 17l3.5-1.4" /></>);
+export const ITrash = P(<><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></>);
+export const ITag = P(<><path d="M3 12V4h8l10 10-8 8z" /><circle cx="7.5" cy="8.5" r="1.3" /></>);
+export const IPlus = P(<path d="M12 5v14M5 12h14" />);
+export const IMore = P(<><circle cx="6" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="18" cy="12" r="1" /></>);
+export const IClose = P(<path d="M6 6l12 12M18 6 6 18" />);
+export const IChevron = P(<path d="m9 6 6 6-6 6" />);
+export const ICalendar = P(<><rect x="3.5" y="5" width="17" height="15" rx="2" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>);
+export const ISun = P(<><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>);
+export const IMoon = P(<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />);
+export const ISidebar = P(<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /></>);
+export const IBook = P(<><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" /><path d="M4 19V5M8 7h7" /></>);
+export const IPen = P(<><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></>);
+export const IPin = P(<><path d="M9 4h6l-1 6 3 3H7l3-3z" /><path d="M12 13v7" /></>);
+export const IDownload = P(<><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></>);
+export const IUpload = P(<><path d="M12 15V4M7 9l5-5 5 5M5 20h14" /></>);
+export const ILogout = P(<><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" /></>);
+export const ISticky = P(<><path d="M4 4h16v11l-5 5H4z" /><path d="M15 20v-5h5" /></>);
+export const ISplit = P(<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /></>);
+export const IMenu = P(<path d="M4 7h16M4 12h16M4 17h16" />);
+export const ITemplate = P(<><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="5" rx="1.5" /><rect x="13" y="10" width="8" height="11" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /></>);
+export const IOpen = P(<><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></>);
