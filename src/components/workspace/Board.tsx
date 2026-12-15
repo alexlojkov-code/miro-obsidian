@@ -81,6 +81,8 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
   const [ready, setReady] = useState(false);
   const raf = useRef(0);
   const lastSync = useRef("");
+  const lastUi = useRef("");
+  const lastChange = useRef("");
   const [showSections, setShowSections] = useState(() => { try { return localStorage.getItem("mo-sections") === "1"; } catch { return false; } });
   const [styleOpen, setStyleOpen] = useState(false);
   const [stickyColor, setStickyColor] = useState<string>(() => { try { return localStorage.getItem("mo-sticky") || STICKY_COLORS[0].bg; } catch { return STICKY_COLORS[0].bg; } });
@@ -120,6 +122,7 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
 
   const save = useCallback(async (opts: { force?: boolean; keepalive?: boolean } = {}) => {
     clearTimeout(timer.current);
+    timer.current = 0;
     const ex = exApi.current;
     if (!ex || !dirty.current) return;
     if (saving.current) { timer.current = window.setTimeout(() => void save(), 400); return; }
@@ -178,10 +181,13 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
     if (savedSceneVersion.current === -1) { savedSceneVersion.current = v; if (!dirty.current) return; }
     if (v !== savedSceneVersion.current || hasNewFile || dirty.current) {
       if (v !== savedSceneVersion.current || hasNewFile) dirty.current = true;
-      if (dirty.current) {
+      // Откладываем сохранение только на новую правку: onChange зовётся и при наведении, и при перерисовке.
+      const changeKey = `${v}:${Object.keys(files).length}`;
+      if (dirty.current && (changeKey !== lastChange.current || !timer.current)) {
+        lastChange.current = changeKey;
         setStatus("dirty");
         clearTimeout(timer.current);
-        timer.current = window.setTimeout(() => void save(), 1000);
+        timer.current = window.setTimeout(() => { timer.current = 0; void save(); }, 1000);
       }
     }
     // Разделы: подложки догоняют рамки, безымянные получают название.
@@ -196,9 +202,16 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
       });
     }
     setTool((t) => (t === st.activeTool.type ? t : st.activeTool.type));
-    // Панели над выделением перерисовываем не чаще кадра.
-    cancelAnimationFrame(raf.current);
-    raf.current = requestAnimationFrame(() => setTick((x) => (x + 1) % 1e6));
+    // Панели над выделением перерисовываем, только когда что-то видимое для них поменялось,
+    // иначе перерисовка доски снова вызовет onChange — и так по кругу.
+    const sel = Object.keys(st.selectedElementIds).filter((k) => st.selectedElementIds[k]).join(",");
+    const uiKey = [v, sel, st.scrollX, st.scrollY, st.zoom.value, st.width, st.height, st.activeTool.type, st.editingTextElement?.id,
+      st.newElement?.id, st.selectedElementsAreBeingDragged, st.isResizing, st.isRotating, st.multiElement?.id].join("|");
+    if (uiKey !== lastUi.current) {
+      lastUi.current = uiKey;
+      cancelAnimationFrame(raf.current);
+      raf.current = requestAnimationFrame(() => setTick((x) => (x + 1) % 1e6));
+    }
     // Вид (масштаб и место) помним на этом устройстве.
     if (!hidden) try { localStorage.setItem(VIEW_KEY(id), JSON.stringify({ scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom.value })); } catch {}
   }, [id, save]);
