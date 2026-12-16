@@ -90,6 +90,9 @@ export type BoardScene = {
   appState?: Record<string, unknown>;
   /** Заготовка (шаблон, приветственная доска): браузер превращает её в элементы при первом открытии. */
   skeleton?: unknown[];
+  /** Таблица-база (lib/base.ts) вместо холста. */
+  kind?: "base";
+  base?: import("@/lib/base").BaseData;
 };
 
 export const boards = pgTable("boards", {

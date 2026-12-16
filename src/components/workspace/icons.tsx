@@ -29,3 +29,17 @@ export const ISplit = P(<><rect x="3" y="4" width="18" height="16" rx="2" /><pat
 export const IMenu = P(<path d="M4 7h16M4 12h16M4 17h16" />);
 export const ITemplate = P(<><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="5" rx="1.5" /><rect x="13" y="10" width="8" height="11" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /></>);
 export const IOpen = P(<><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></>);
+export const IPlay = P(<path d="M8 5.5v13l10.5-6.5z" />);
+export const ILeftArrow = P(<path d="m15 6-6 6 6 6" />);
+export const IRightArrow = P(<path d="m9 6 6 6-6 6" />);
+export const IBase = P(<><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10" /></>);
+export const ICards = P(<><rect x="3.5" y="4" width="7.5" height="7" rx="1.5" /><rect x="13" y="4" width="7.5" height="7" rx="1.5" /><rect x="3.5" y="13" width="7.5" height="7" rx="1.5" /><rect x="13" y="13" width="7.5" height="7" rx="1.5" /></>);
+export const IKanban = P(<><rect x="3.5" y="4" width="5" height="16" rx="1.5" /><rect x="9.5" y="4" width="5" height="10" rx="1.5" /><rect x="15.5" y="4" width="5" height="13" rx="1.5" /></>);
+export const IFText = P(<path d="M5 7V5h14v2M12 5v14M9.5 19h5" />);
+export const IFNumber = P(<path d="M9 4 7 20M17 4l-2 16M4.5 9h15M4 15h15" />);
+export const IFSelect = P(<><circle cx="12" cy="12" r="8" /><path d="m8.5 11 3.5 3.5L15.5 11" /></>);
+export const IFMulti = P(<><path d="M4 7h10M4 12h10M4 17h7" /><path d="m15 16 2 2 3.5-4" /></>);
+export const IFDate = P(<><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></>);
+export const IFCheck = P(<><rect x="4" y="4" width="16" height="16" rx="3" /><path d="m8 12 3 3 5-6" /></>);
+export const IFUrl = P(<><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>);
+export const IExpand = P(<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />);

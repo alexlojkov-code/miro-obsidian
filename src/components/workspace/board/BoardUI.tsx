@@ -43,6 +43,7 @@ const IAlB = P(<><path d="M3 20h18" /><rect x="6" y="5" width="4" height="12" rx
 const IDistH = P(<><path d="M4 4v16M20 4v16" /><rect x="9.5" y="7" width="5" height="10" rx="1" /></>);
 const IDistV = P(<><path d="M4 4h16M4 20h16" /><rect x="7" y="9.5" width="10" height="5" rx="1" /></>);
 const IOpen = P(<><path d="M14 4h6v6M20 4l-9 9" /><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></>);
+const ITemplate = P(<><rect x="3.5" y="4" width="17" height="16" rx="2" /><path d="M3.5 9h17M9.5 9v11" /></>);
 const IList = P(<><path d="M9 6h11M9 12h11M9 18h11" /><rect x="3.5" y="4.5" width="3" height="3" rx=".5" /><rect x="3.5" y="10.5" width="3" height="3" rx=".5" /><rect x="3.5" y="16.5" width="3" height="3" rx=".5" /></>);
 const IPlus = P(<path d="M12 5v14M5 12h14" />);
 const IUp = P(<path d="m6 15 6-6 6 6" />);
@@ -107,9 +108,9 @@ const SHAPES = [
   { t: "diamond" as const, label: "Ромб", key: "D", Icon: IDiamond },
 ];
 
-export function Toolbar({ active, onTool, stickyColor, onStickyColor, onUndo, onRedo, onSearch, onExport }: {
+export function Toolbar({ active, onTool, stickyColor, onStickyColor, onUndo, onRedo, onSearch, onExport, onTemplate }: {
   active: string; onTool: (t: Tool) => void; stickyColor: string; onStickyColor: (c: string) => void; onUndo: () => void; onRedo: () => void;
-  onSearch: () => void; onExport: () => void;
+  onSearch: () => void; onExport: () => void; onTemplate: () => void;
 }) {
   const [shape, setShape] = useState<"rectangle" | "ellipse" | "diamond">("rectangle");
   const [flyout, setFlyout] = useState<null | "shape" | "sticky">(null);
@@ -144,6 +145,7 @@ export function Toolbar({ active, onTool, stickyColor, onStickyColor, onUndo, on
         {btn("note", "Положить заметку", INote)}
         {btn("image", "Картинка", IImage, "I")}
         {btn("eraser", "Ластик", IEraser, "E")}
+        <button className="bt" onClick={() => { setFlyout(null); onTemplate(); }} title="Шаблон: канбан, SWOT, карта мыслей…" aria-label="Добавить шаблон"><ITemplate /></button>
       </div>
       <div className="bt-group bt-history">
         <button className="bt" onClick={onUndo} title="Отменить — Cmd/Ctrl+Z" aria-label="Отменить"><IUndo /></button>

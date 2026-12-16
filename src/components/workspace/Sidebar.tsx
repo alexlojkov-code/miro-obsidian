@@ -136,7 +136,7 @@ export function Sidebar({ loaded, onClose, onImport, onMenu, userName }: { loade
           onClick={() => (it.kind === "note" ? ws.openNote(it.id) : ws.openBoard(it.id))}
           onKeyDown={(ev) => { if (ev.key === "Enter") (it.kind === "note" ? ws.openNote(it.id) : ws.openBoard(it.id)); if (ev.key === "F2") setRenaming(it.id); }}
           tabIndex={0}>
-          {it.kind === "note" ? <I.INote /> : <I.IBoard />}
+          {it.kind === "note" ? <I.INote /> : it.isBase ? <I.IBase /> : <I.IBoard />}
           {renaming === it.id && !inPinned
             ? <RenameInput value={it.title} onDone={(t) => rename(e, t)} />
             : <span className="name" title={it.title}>{it.title}</span>}
@@ -180,7 +180,7 @@ export function Sidebar({ loaded, onClose, onImport, onMenu, userName }: { loade
         <div className="side-actions">
           <button className="btn" onClick={() => void ws.newNote()} title="Новая заметка (⌘N)"><I.INote width={15} />Заметка</button>
           <button className="btn" onClick={() => ws.newBoard()} title="Новая доска"><I.IBoard width={15} />Доска</button>
-          <button className="btn" style={{ flex: "none", width: 34, padding: 0 }} onClick={() => void ws.openDaily()} title="Заметка на сегодня" aria-label="Заметка на сегодня"><I.ICalendar width={16} /></button>
+          <button className="btn" onClick={() => ws.newBase()} title="Новая таблица-база"><I.IBase width={15} />База</button>
         </div>
       </div>
       <div className="side-body" {...dropProps(null)} style={dropTarget === "root" ? { background: "var(--cobalt-wash)" } : undefined}>
@@ -225,6 +225,7 @@ export function Sidebar({ loaded, onClose, onImport, onMenu, userName }: { loade
     if (e.kind === "folder") return [
       { label: "Новая заметка здесь", icon: <I.INote />, run: () => { close(); toggle(e.id, true); void ws.newNote({ folderId: e.id }); } },
       { label: "Новая доска здесь", icon: <I.IBoard />, run: () => { close(); toggle(e.id, true); ws.newBoard({ folderId: e.id }); } },
+      { label: "Новая база здесь", icon: <I.IBase />, run: () => { close(); toggle(e.id, true); ws.newBase({ folderId: e.id }); } },
       { label: "Новая папка внутри", icon: <I.IFolder />, run: async () => { close(); toggle(e.id, true); const id = await ws.newFolder(e.id); if (id) setRenaming(id); } },
       "-",
       { label: "Переименовать", icon: <I.IPen />, run: () => { close(); setRenaming(e.id); } },

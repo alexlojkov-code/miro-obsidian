@@ -1,6 +1,7 @@
 import { zipSync, strToU8 } from "fflate";
 import { route } from "@/server/api";
 import { exportAll } from "@/server/store";
+import { baseToCsv } from "@/lib/base";
 
 /** Всё одним ZIP: заметки — .md по папкам (открываются в Obsidian), доски — .excalidraw (открываются на excalidraw.com). */
 export const GET = route(async ({ userId }) => {
@@ -20,7 +21,9 @@ export const GET = route(async ({ userId }) => {
     zip[p] = strToU8(data);
   };
   for (const n of d.notes) put(pathOf(n.folderId), n.title, ".md", n.content);
+  const noteTitle = (id: string) => d.notes.find((n) => n.id === id)?.title;
   for (const b of d.boards) {
+    if (b.scene.kind === "base" && b.scene.base) { put(pathOf(b.folderId), b.title, ".csv", baseToCsv(b.scene.base, noteTitle)); continue; }
     const files: Record<string, unknown> = {};
     for (const f of d.files.filter((x) => x.boardId === b.id)) files[f.fileId] = { id: f.fileId, mimeType: f.mimeType, dataURL: f.dataUrl, created: f.createdAt.getTime() };
     put(pathOf(b.folderId), b.title, ".excalidraw", JSON.stringify({

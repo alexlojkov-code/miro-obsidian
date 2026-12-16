@@ -38,6 +38,7 @@ export function Palette({ initial, onClose, onNewBoard }: { initial: string; onC
     const cmds: Row[] = [
       { kind: "cmd", id: "new-note", title: "Новая заметка", icon: <I.IPlus />, key: "⌘N", run: () => void ws.newNote() },
       { kind: "cmd", id: "new-board", title: "Новая доска", icon: <I.IBoard />, run: onNewBoard },
+      { kind: "cmd", id: "new-base", title: "Новая таблица-база", icon: <I.IBase />, run: () => ws.newBase() },
       { kind: "cmd", id: "today", title: "Заметка на сегодня", icon: <I.ICalendar />, run: () => void ws.openDaily() },
       { kind: "cmd", id: "graph", title: "Граф связей", icon: <I.IGraph />, run: () => ws.openPage("graph") },
       { kind: "cmd", id: "tags", title: "Все теги", icon: <I.ITag />, run: () => ws.openPage("tags") },

@@ -9,7 +9,8 @@ import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { api, ApiError } from "./api";
 import { useWs } from "./Workspace";
 import { DND_NOTE } from "./Sidebar";
-import { STICKY_COLORS } from "@/lib/templates";
+import { STICKY_COLORS, TEMPLATES, type TemplateId } from "@/lib/templates";
+import { TemplateDialog } from "./TemplateDialog";
 import { noteIdFromUrl, noteUrl, NOTE_URL_PREFIX } from "@/lib/note-url";
 import * as I from "./icons";
 import { ContextBar, IList, PlusHandles, SectionsPanel, Toolbar, placeSticky, sectionAt, selectionOf, type Tool } from "./board/BoardUI";
@@ -95,6 +96,10 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
   const dirty = useRef(false);
   const hostRef = useRef<HTMLDivElement>(null);
   const needFit = useRef(false);
+  // Показ по разделам: номер текущего раздела или null.
+  const [show, setShow] = useState<number | null>(null);
+  const [tplOpen, setTplOpen] = useState(false);
+  const showFrom = useRef<{ scrollX: number; scrollY: number; zoom: number } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -309,6 +314,113 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
   }, [placing]);
   const sectionsCount = exApi.current ? listSections(exApi.current.getSceneElements()).length : 0;
 
+  // Вставка шаблона в середину экрана; разделы шаблона — после имеющихся.
+  function insertTemplate(tid: TemplateId) {
+    setTplOpen(false);
+    const ex = exApi.current;
+    const t = TEMPLATES.find((x) => x.id === tid);
+    if (!ex || !t) return;
+    const have = listSections(ex.getSceneElements());
+    const maxOrder = have.reduce((m, s) => Math.max(m, Number((s.customData as { order?: number } | undefined)?.order) || 0), have.length);
+    const els = convertToExcalidrawElements(t.build(maxOrder + 1) as never, { regenerateIds: true }) as ExcalidrawElement[];
+    const live = els.filter((e) => !e.isDeleted);
+    const minX = Math.min(...live.map((e) => e.x)), minY = Math.min(...live.map((e) => e.y));
+    const maxX = Math.max(...live.map((e) => e.x + e.width)), maxY = Math.max(...live.map((e) => e.y + e.height));
+    // В середину экрана; если там уже что-то лежит — справа от всего содержимого.
+    const c = center();
+    let dx = Math.round(c.x - (minX + maxX) / 2), dy = Math.round(c.y - (minY + maxY) / 2);
+    const old = ex.getSceneElements();
+    const hit = old.some((e) => e.x < maxX + dx + 40 && e.x + e.width > minX + dx - 40 && e.y < maxY + dy + 40 && e.y + e.height > minY + dy - 40);
+    if (hit) {
+      dx = Math.round(Math.max(...old.map((e) => e.x + e.width)) + 160 - minX);
+      dy = Math.round(Math.min(...old.map((e) => e.y)) - minY);
+    }
+    const moved = els.map((e) => ({ ...e, x: e.x + dx, y: e.y + dy })) as ExcalidrawElement[];
+    ex.setActiveTool({ type: "selection" });
+    ex.updateScene({ elements: [...ex.getSceneElementsIncludingDeleted(), ...moved], captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    ex.scrollToContent(moved, { fitToViewport: true, viewportZoomFactor: 0.85, animate: !reduce, duration: 350 });
+    ws.toast(`Шаблон «${t.name}» на доске`);
+  }
+
+  // ─── Показ по разделам ───
+  function startShow() {
+    const ex = exApi.current;
+    if (!ex) return;
+    const list = listSections(ex.getSceneElements());
+    if (!list.length) { ws.toast("Для показа нужны разделы — добавьте их в «Разделах»"); toggleSections(true); return; }
+    const st = ex.getAppState();
+    showFrom.current = { scrollX: st.scrollX, scrollY: st.scrollY, zoom: st.zoom.value };
+    const selected = list.findIndex((s) => st.selectedElementIds[s.id]);
+    ex.updateScene({ appState: { selectedElementIds: {} } as never });
+    setPlacing(false);
+    setShow(Math.max(0, selected));
+    hostRef.current?.requestFullscreen?.().catch(() => {});
+  }
+  const endShow = useCallback(() => {
+    setShow(null);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    const ex = exApi.current, v = showFrom.current;
+    if (ex && v) setTimeout(() => ex.updateScene({ appState: { scrollX: v.scrollX, scrollY: v.scrollY, zoom: { value: v.zoom } } as never }), 60);
+  }, []);
+  const fitShow = useCallback((i: number, animate = true) => {
+    const ex = exApi.current;
+    const s = ex && listSections(ex.getSceneElements())[i];
+    if (!ex || !s) return;
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    ex.scrollToContent(s, { fitToViewport: true, viewportZoomFactor: 0.9, animate: animate && !reduce, duration: 450 });
+  }, []);
+  useEffect(() => {
+    if (show === null) return;
+    // После перехода в полный экран размер меняется — вписываем ещё раз.
+    fitShow(show);
+    const t = setTimeout(() => fitShow(show, false), 320);
+    const onResize = () => setTimeout(() => fitShow(show, false), 80);
+    addEventListener("resize", onResize);
+    return () => { clearTimeout(t); removeEventListener("resize", onResize); };
+  }, [show, fitShow]);
+  useEffect(() => {
+    if (show === null) return;
+    const total = () => (exApi.current ? listSections(exApi.current.getSceneElements()).length : 0);
+    const go = (d: number | "first" | "last") => setShow((i) => {
+      const n = total();
+      if (i === null || !n) return i;
+      return d === "first" ? 0 : d === "last" ? n - 1 : Math.min(n - 1, Math.max(0, i + d));
+    });
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key;
+      if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(k)) go(1);
+      else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(k)) go(-1);
+      else if (k === "Home") go("first");
+      else if (k === "End") go("last");
+      else if (k === "Escape") endShow();
+      else return;
+      e.preventDefault(); e.stopPropagation();
+    };
+    // Выход из полного экрана системной кнопкой или Esc браузера — тоже конец показа.
+    let wasFull = false;
+    const onFs = () => { if (document.fullscreenElement) wasFull = true; else if (wasFull) endShow(); };
+    // Свайп на телефоне.
+    let sx = 0, sy = 0, st = 0;
+    const down = (e: PointerEvent) => { if (e.pointerType === "touch") { sx = e.clientX; sy = e.clientY; st = Date.now(); } };
+    const up = (e: PointerEvent) => {
+      if (e.pointerType !== "touch" || Date.now() - st > 600) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+    };
+    const host = hostRef.current;
+    addEventListener("keydown", onKey, true);
+    document.addEventListener("fullscreenchange", onFs);
+    host?.addEventListener("pointerdown", down, true);
+    host?.addEventListener("pointerup", up, true);
+    return () => {
+      removeEventListener("keydown", onKey, true);
+      document.removeEventListener("fullscreenchange", onFs);
+      host?.removeEventListener("pointerdown", down, true);
+      host?.removeEventListener("pointerup", up, true);
+    };
+  }, [show !== null, endShow]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (err) return <div className="empty-state"><h2>Доска не открылась</h2><p>{err}</p><button className="btn" onClick={() => location.reload()}>Повторить</button></div>;
 
   const savedView = (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY(id)) ?? "null"); } catch { return null; } })();
@@ -320,13 +432,16 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
         <input className="tree-rename" style={{ flex: 1, border: 0, background: "transparent", fontWeight: 600, height: 30, fontSize: 14 }} value={title} aria-label="Название доски" maxLength={200}
           onChange={(e) => setTitle(e.target.value)} onBlur={(e) => void rename(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setTitle(data?.board.title ?? ""); e.currentTarget.blur(); } }} />
         <span className={"status" + (status === "error" ? " err" : "")} aria-live="polite">{statusLabel}</span>
+        <button className="btn sm ghost sec-toggle" onClick={startShow} title="Показать доску по разделам, как слайды">
+          <I.IPlay width={15} height={15} />Показ
+        </button>
         <button className="btn sm ghost sec-toggle" aria-pressed={showSections} onClick={() => toggleSections(!showSections)} title="Список разделов доски">
           <IList width={16} height={16} />Разделы{sectionsCount ? <span className="count">{sectionsCount}</span> : null}
         </button>
         <button className="icon-btn" onClick={() => void ws.remove("board", id, title)} title="В корзину" aria-label="Доску в корзину"><I.ITrash /></button>
         <button className="icon-btn" onClick={ws.closeBoard} title="Закрыть доску" aria-label="Закрыть доску"><I.IClose /></button>
       </div>
-      <div style={{ position: "relative", flex: 1, minHeight: 0 }} ref={hostRef} onDragOverCapture={onDragOver} onDropCapture={onDrop}>
+      <div className={"board-stage" + (show !== null ? " presenting" : "")} ref={hostRef} onDragOverCapture={onDragOver} onDropCapture={onDrop}>
         {!data ? <div className="empty-state">Открываю доску…</div> : (
           <div className={"board-host" + (styleOpen ? " show-style" : "")}>
             <Excalidraw
@@ -361,6 +476,8 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
               }}
               UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: false }, tools: { image: true } }}
               aiEnabled={false}
+              viewModeEnabled={show !== null}
+              zenModeEnabled={show !== null}
             >
               <MainMenu>
                 <MainMenu.DefaultItems.SaveAsImage />
@@ -374,7 +491,26 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
             </Excalidraw>
           </div>
         )}
-        {data && ready && exApi.current && (() => {
+        {data && ready && exApi.current && show !== null && (() => {
+          const ex = exApi.current;
+          const st = ex.getAppState();
+          const list = listSections(ex.getSceneElements());
+          const s = list[Math.min(show, list.length - 1)];
+          if (!s) return null;
+          const z = st.zoom.value;
+          const i = list.indexOf(s);
+          return <>
+            {/* Всё вокруг текущего раздела приглушаем */}
+            <div className="show-mask" aria-hidden style={{ left: (s.x + st.scrollX) * z, top: (s.y + st.scrollY) * z, width: s.width * z, height: s.height * z }} />
+            <div className="show-bar" role="toolbar" aria-label="Показ по разделам">
+              <button onClick={() => setShow(Math.max(0, i - 1))} disabled={i === 0} aria-label="Предыдущий раздел" title="Назад (←)"><I.ILeftArrow width={18} height={18} /></button>
+              <span aria-live="polite"><b>{i + 1}</b> из {list.length} · {s.name?.trim() || `Раздел ${i + 1}`}</span>
+              <button onClick={() => setShow(Math.min(list.length - 1, i + 1))} disabled={i === list.length - 1} aria-label="Следующий раздел" title="Дальше (→ или пробел)"><I.IRightArrow width={18} height={18} /></button>
+              <button className="exit" onClick={endShow} title="Выйти (Esc)">Выйти</button>
+            </div>
+          </>;
+        })()}
+        {data && ready && exApi.current && show === null && (() => {
           const ex = exApi.current;
           const ctx = { ex, host: hostRef.current };
           const st = ex.getAppState();
@@ -383,7 +519,8 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
             <Toolbar active={placing ? "sticky" : tool} onTool={pickTool} stickyColor={stickyColor} onStickyColor={chooseStickyColor}
               onUndo={() => runAction(ex, hostRef.current, "undo")} onRedo={() => runAction(ex, hostRef.current, "redo")}
               onSearch={() => runAction(ex, hostRef.current, "searchMenu")}
-              onExport={() => ex.updateScene({ appState: { openDialog: { name: "imageExport" } } as never })} />
+              onExport={() => ex.updateScene({ appState: { openDialog: { name: "imageExport" } } as never })}
+              onTemplate={() => { setPlacing(false); setTplOpen(true); }} />
             {placing && (
               <div className="place-layer" aria-hidden onClick={(e) => {
                 const p = viewportCoordsToSceneCoords({ clientX: e.clientX, clientY: e.clientY }, ex.getAppState());
@@ -407,6 +544,7 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
           </div>
         )}
       </div>
+      {tplOpen && <TemplateDialog insert onClose={() => setTplOpen(false)} onPick={(tid) => insertTemplate(tid)} />}
       {notePicker && <NotePicker onClose={() => setNotePicker(false)} onPick={(nid) => { setNotePicker(false); addNoteCard(nid); }} />}
     </>
   );

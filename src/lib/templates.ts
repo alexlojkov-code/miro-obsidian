@@ -46,68 +46,99 @@ function arrow(from: string, to: string, x1: number, y1: number, x2: number, y2:
   };
 }
 
-function columns(names: string[], colW = 300, h = 620): Sk[] {
+/** Раздел (фрейм) с цветом: подложку цвета доска дорисует сама. */
+function section(id: string, name: string, x: number, y: number, w: number, h: number, color: string | null, order: number, children: string[]): Sk {
+  return {
+    type: "frame", id, name, x, y, width: w, height: h, children,
+    strokeColor: "#bbb", strokeWidth: 2, roughness: 0, roundness: null, backgroundColor: "transparent",
+    customData: { color, order },
+  };
+}
+
+const SEC = { yellow: "#FFF5D1", green: "#E1F3E6", pink: "#FDE6DF", blue: "#E3EAFF", lilac: "#F0E6FA", gray: "#ECEEF2" };
+const ST = { yellow: STICKY_COLORS[0].bg, green: STICKY_COLORS[1].bg, pink: STICKY_COLORS[2].bg, blue: STICKY_COLORS[3].bg, lilac: STICKY_COLORS[4].bg };
+
+/** Колонки-разделы со стикерами внутри. */
+function lanes(cols: { name: string; color: string | null; stickies: { text: string; bg: string }[] }[], o: number, colW = 340, h = 720, size = 260): Sk[] {
   const out: Sk[] = [];
-  names.forEach((n, i) => {
-    out.push(box(i * (colW + 30), 0, colW, h, `col${i}`, undefined, "#EEF1F6"));
-    out.push(text(i * (colW + 30) + 20, 18, n, 24));
+  cols.forEach((c, i) => {
+    const x = 40 + i * (colW + 40);
+    const ids: string[] = [];
+    c.stickies.forEach((st, k) => {
+      const id = `l${i}s${k}`;
+      ids.push(id);
+      out.push(sticky(x + (colW - size) / 2, 80 + k * (size + 24), st.text, st.bg, id, size));
+    });
+    out.push(section(`l${i}`, c.name, x, 40, colW, h, c.color, o + i, ids));
   });
   return out;
 }
 
 export type TemplateId = "blank" | "kanban" | "retro" | "mindmap" | "swot" | "week" | "journey";
 
-export const TEMPLATES: { id: TemplateId; name: string; hint: string; build: () => Sk[] }[] = [
+/** build(o): o — с какого номера считать порядок разделов (при вставке в доску — после имеющихся). */
+export const TEMPLATES: { id: TemplateId; name: string; hint: string; build: (o?: number) => Sk[] }[] = [
   { id: "blank", name: "Пустая доска", hint: "Чистое поле", build: () => [] },
   {
-    id: "kanban", name: "Канбан", hint: "Задачи по колонкам",
-    build: () => [
-      ...columns(["Сделать", "В работе", "Готово"]),
-      sticky(30, 70, "Первая задача", STICKY_COLORS[0].bg), sticky(30, 270, "Вторая задача", STICKY_COLORS[0].bg),
-      sticky(360, 70, "Задача в работе", STICKY_COLORS[3].bg), sticky(690, 70, "Готовая задача", STICKY_COLORS[1].bg),
-    ],
+    id: "kanban", name: "Канбан", hint: "Задачи по колонкам: сделать, в работе, готово",
+    build: (o = 0) => lanes([
+      { name: "Сделать", color: SEC.gray, stickies: [{ text: "Новая задача", bg: ST.yellow }, { text: "Ещё задача", bg: ST.yellow }] },
+      { name: "В работе", color: SEC.blue, stickies: [{ text: "Задача в работе", bg: ST.blue }] },
+      { name: "Готово", color: SEC.green, stickies: [{ text: "Готовая задача", bg: ST.green }] },
+    ], o),
   },
   {
-    id: "retro", name: "Ретроспектива", hint: "Что было хорошо, что улучшить",
-    build: () => [
-      ...columns(["Было хорошо", "Можно лучше", "Что сделаем"]),
-      sticky(30, 70, "", STICKY_COLORS[1].bg), sticky(360, 70, "", STICKY_COLORS[2].bg), sticky(690, 70, "", STICKY_COLORS[3].bg),
-    ],
+    id: "retro", name: "Ретроспектива", hint: "Что получилось, что мешало, что делаем дальше",
+    build: (o = 0) => lanes([
+      { name: "Было хорошо", color: SEC.green, stickies: [{ text: "Что получилось?", bg: ST.green }] },
+      { name: "Можно лучше", color: SEC.pink, stickies: [{ text: "Что мешало?", bg: ST.pink }] },
+      { name: "Что сделаем", color: SEC.blue, stickies: [{ text: "Кто, что и к какому сроку", bg: ST.blue }] },
+    ], o),
   },
   {
     id: "mindmap", name: "Карта мыслей", hint: "Идея в центре, ветки вокруг",
-    build: () => [
-      box(400, 260, 220, 90, "c", "Главная идея", "#DFE5FB", true),
-      box(60, 60, 200, 70, "a1", "Ветка 1", "transparent", true), box(760, 60, 200, 70, "a2", "Ветка 2", "transparent", true),
-      box(60, 480, 200, 70, "a3", "Ветка 3", "transparent", true), box(760, 480, 200, 70, "a4", "Ветка 4", "transparent", true),
-      arrow("c", "a1", 400, 290, 260, 110), arrow("c", "a2", 620, 290, 760, 110),
-      arrow("c", "a3", 400, 330, 260, 500), arrow("c", "a4", 620, 330, 760, 500),
-    ],
+    build: (o = 0) => {
+      const ox = 80, oy = 120;
+      const n = (id: string, x: number, y: number, label: string, bg = "transparent") => box(ox + x, oy + y, 200, 70, id, label, bg, true);
+      const els: Sk[] = [
+        box(ox + 400, oy + 260, 240, 90, "c", "Главная идея", "#DFE5FB", true),
+        n("a1", 40, 60, "Ветка 1", "#FFF5D1"), n("a2", 800, 60, "Ветка 2", "#E1F3E6"),
+        n("a3", 40, 470, "Ветка 3", "#FDE6DF"), n("a4", 800, 470, "Ветка 4", "#F0E6FA"),
+        arrow("c", "a1", ox + 400, oy + 285, ox + 240, oy + 110), arrow("c", "a2", ox + 640, oy + 285, ox + 800, oy + 110),
+        arrow("c", "a3", ox + 400, oy + 325, ox + 240, oy + 500), arrow("c", "a4", ox + 640, oy + 325, ox + 800, oy + 500),
+      ];
+      return [...els, section("mm", "Карта мыслей", 40, 40, 1120, 700, null, o, ["c", "a1", "a2", "a3", "a4"])];
+    },
   },
   {
-    id: "swot", name: "SWOT", hint: "Сильные и слабые стороны",
-    build: () => [
-      box(0, 0, 420, 320, "s", "Сильные стороны", "#E3F4E8"), box(440, 0, 420, 320, "w", "Слабые стороны", "#FDE8E2"),
-      box(0, 340, 420, 320, "o", "Возможности", "#E5ECFD"), box(440, 340, 420, 320, "t", "Угрозы", "#FFF4CC"),
-    ],
-  },
-  {
-    id: "week", name: "План недели", hint: "Семь дней по колонкам",
-    build: () => columns(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"], 220, 560),
-  },
-  {
-    id: "journey", name: "Путь клиента", hint: "Этапы и ощущения клиента",
-    build: () => {
-      const st = ["Узнал", "Выбрал", "Купил", "Пользуется", "Рекомендует"];
+    id: "swot", name: "SWOT", hint: "Сильные и слабые стороны, возможности и угрозы",
+    build: (o = 0) => {
+      const q = [
+        { id: "s", name: "Сильные стороны", c: SEC.green, st: ST.green, hint: "Что у нас получается лучше других?" },
+        { id: "w", name: "Слабые стороны", c: SEC.pink, st: ST.pink, hint: "Где мы проигрываем?" },
+        { id: "o", name: "Возможности", c: SEC.blue, st: ST.blue, hint: "Что на рынке можно использовать?" },
+        { id: "t", name: "Угрозы", c: SEC.yellow, st: ST.yellow, hint: "Что может нам помешать?" },
+      ];
       const out: Sk[] = [];
-      st.forEach((s, i) => {
-        out.push(box(i * 250, 0, 230, 70, `j${i}`, s, "#DFE5FB", true));
-        if (i) out.push(arrow(`j${i - 1}`, `j${i}`, i * 250 - 20, 35, i * 250, 35));
-        out.push(sticky(i * 250 + 25, 100, "Что делает", STICKY_COLORS[0].bg, undefined, 180));
-        out.push(sticky(i * 250 + 25, 300, "Что чувствует", STICKY_COLORS[2].bg, undefined, 180));
+      q.forEach((v, i) => {
+        const x = 40 + (i % 2) * 560, y = 40 + Math.floor(i / 2) * 420;
+        out.push(sticky(x + 30, y + 40, v.hint, v.st, `${v.id}1`, 220));
+        out.push(section(v.id, v.name, x, y, 520, 380, v.c, o + i, [`${v.id}1`]));
       });
       return out;
     },
+  },
+  {
+    id: "week", name: "План недели", hint: "Семь дней по колонкам",
+    build: (o = 0) => lanes(["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"].map((d, i) => ({
+      name: d, color: i < 5 ? SEC.gray : SEC.yellow, stickies: [],
+    })), o, 260, 600),
+  },
+  {
+    id: "journey", name: "Путь клиента", hint: "Этапы: что клиент делает и что чувствует",
+    build: (o = 0) => lanes(["Узнал", "Выбрал", "Купил", "Пользуется", "Рекомендует"].map((d) => ({
+      name: d, color: SEC.lilac, stickies: [{ text: "Что делает", bg: ST.yellow }, { text: "Что чувствует", bg: ST.pink }],
+    })), o, 260, 520, 200),
   },
 ];
 

@@ -1,7 +1,7 @@
 "use client";
 
 export type FolderT = { id: string; name: string; parentId: string | null };
-export type ItemT = { id: string; title: string; folderId: string | null; pinned: boolean; updatedAt: string };
+export type ItemT = { id: string; title: string; folderId: string | null; pinned: boolean; updatedAt: string; isBase?: boolean };
 export type Tree = { folders: FolderT[]; notes: ItemT[]; boards: ItemT[] };
 export type NoteT = { id: string; title: string; content: string; folderId: string | null; pinned: boolean; version: number; updatedAt: string };
 export type Backlinks = { notes: { id: string; title: string; context: string }[]; boards: { id: string; title: string }[] };

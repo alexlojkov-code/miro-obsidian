@@ -7,6 +7,7 @@ import { NoteEditor } from "./NoteEditor";
 import { Palette } from "./Palette";
 import { TrashPage, TagsPage } from "./Pages";
 import { TemplateDialog } from "./TemplateDialog";
+import { NewBaseDialog } from "./Base";
 import { ImportDialog } from "./ImportDialog";
 import { authClient } from "@/lib/auth-client";
 import { dailyTitle, normTitle } from "@/lib/md";
@@ -14,6 +15,7 @@ import type { TemplateId } from "@/lib/templates";
 import * as I from "./icons";
 
 const Board = dynamic(() => import("./Board").then((m) => m.Board), { ssr: false, loading: () => <div className="empty-state">Открываю доску…</div> });
+const Base = dynamic(() => import("./Base").then((m) => m.Base), { ssr: false, loading: () => <div className="empty-state">Открываю базу…</div> });
 const GraphView = dynamic(() => import("./GraphView").then((m) => m.GraphView), { ssr: false });
 
 export type Page = "graph" | "trash" | "tags";
@@ -33,6 +35,7 @@ type Ctx = {
   resolveAndOpen: (title: string) => Promise<void>;
   newNote: (opts?: { folderId?: string | null; title?: string; content?: string }) => Promise<NoteT | null>;
   newBoard: (opts?: { folderId?: string | null }) => void;
+  newBase: (opts?: { folderId?: string | null }) => void;
   newFolder: (parentId?: string | null) => Promise<string | null>;
   openDaily: () => Promise<void>;
   remove: (kind: "note" | "board", id: string, title: string) => Promise<void>;
@@ -76,6 +79,7 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
   const [isNarrow, setIsNarrow] = useState(false);
   const [palette, setPalette] = useState<{ q: string } | null>(null);
   const [tplFor, setTplFor] = useState<{ folderId: string | null } | null>(null);
+  const [baseFor, setBaseFor] = useState<{ folderId: string | null } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [toastState, setToast] = useState<Toast>(null);
   const [menu, setMenu] = useState(false);
@@ -100,7 +104,9 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
 
   // Старт: адрес, тема, размеры экрана, дерево.
   useEffect(() => {
-    setView(readUrl());
+    const v0 = readUrl();
+    setView(v0);
+    if (v0.board && !v0.note) setMtab("board"); // открыта только доска или база — на телефоне показываем её
     setTheme((document.documentElement.dataset.theme as "light" | "dark") ?? "light");
     const s = Number(localStorage.getItem("mo-split"));
     if (s >= 20 && s <= 80) setSplitPct(s);
@@ -170,6 +176,22 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
       openBoard(r.board.id);
     } catch (e) { toast((e as Error).message); }
   }, [tplFor, refresh, openBoard, toast]);
+
+  const newBase = useCallback((opts: { folderId?: string | null } = {}) => setBaseFor({ folderId: opts.folderId ?? null }), []);
+
+  const createBase = useCallback(async (title: string, from: import("@/lib/base").BaseTemplate | { folderId: string }) => {
+    const folderId = typeof from === "object" ? from.folderId : baseFor?.folderId ?? null;
+    setBaseFor(null);
+    try {
+      const { baseFromTemplate, baseFromNotes } = await import("@/lib/base");
+      const base = typeof from === "object"
+        ? baseFromNotes(tree.notes.filter((n) => n.folderId === from.folderId).sort((a, b) => a.title.localeCompare(b.title, "ru")))
+        : baseFromTemplate(from);
+      const r = await api<{ board: { id: string } }>("/api/boards", { body: { title, folderId, scene: { kind: "base", elements: [], base } } });
+      await refresh();
+      openBoard(r.board.id);
+    } catch (e) { toast((e as Error).message); }
+  }, [baseFor, tree.notes, refresh, openBoard, toast]);
 
   const newFolder = useCallback(async (parentId: string | null = null) => {
     try {
@@ -255,14 +277,15 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
 
   const ctx: Ctx = useMemo(() => ({
     tree, view, refresh, patchItem, openNote, openBoard, openPage, closeNote, closeBoard, resolveAndOpen,
-    newNote, newBoard, newFolder, openDaily, remove, toast, openPalette: (q = "") => setPalette({ q }),
+    newNote, newBoard, newBase, newFolder, openDaily, remove, toast, openPalette: (q = "") => setPalette({ q }),
     addNoteToBoard, registerBoardApi, isMobile,
-  }), [tree, view, refresh, patchItem, openNote, openBoard, openPage, closeNote, closeBoard, resolveAndOpen, newNote, newBoard, newFolder, openDaily, remove, toast, addNoteToBoard, registerBoardApi, isMobile]);
+  }), [tree, view, refresh, patchItem, openNote, openBoard, openPage, closeNote, closeBoard, resolveAndOpen, newNote, newBoard, newBase, newFolder, openDaily, remove, toast, addNoteToBoard, registerBoardApi, isMobile]);
 
   const both = Boolean(view.note && view.board) && !view.page;
   // Заметка или доска удалены, а адрес на них ещё указывает — не показываем пустую панель.
   const noteExists = !loaded || !view.note || tree.notes.some((n) => n.id === view.note);
-  const boardExists = !loaded || !view.board || tree.boards.some((b) => b.id === view.board);
+  const boardItem = view.board ? tree.boards.find((b) => b.id === view.board) : undefined;
+  const boardExists = !loaded || !view.board || Boolean(boardItem);
 
   async function logout() {
     await authClient.signOut();
@@ -300,8 +323,12 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
               )}
               {both && <div className={"split" + (dragging ? " drag" : "")} role="separator" aria-orientation="vertical" aria-label="Граница между заметкой и доской" aria-valuenow={Math.round(splitPct)} tabIndex={0} onPointerDown={onSplitDown} onKeyDown={onSplitKey} />}
               {view.board && (
-                <section className="pane board" aria-label="Доска">
-                  {boardExists ? <Board key={view.board} id={view.board} theme={theme} /> : <Gone kind="board" onClose={closeBoard} />}
+                <section className={"pane board" + (boardItem?.isBase ? " base" : "")} aria-label={boardItem?.isBase ? "База" : "Доска"}>
+                  {/* Пока список не загружен, не знаем, база это или холст, — ничего не открываем. */}
+                  {!loaded ? <div className="empty-state">Открываю…</div>
+                    : !boardExists ? <Gone kind="board" onClose={closeBoard} />
+                    : boardItem?.isBase ? <Base key={view.board} id={view.board} />
+                    : <Board key={view.board} id={view.board} theme={theme} />}
                 </section>
               )}
             </>}
@@ -311,7 +338,7 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
           <nav className="mnav" aria-label="Навигация">
             <button onClick={() => setSideOpen(true)}><I.IMenu />Список</button>
             <button aria-current={!view.page && mtab === "note"} disabled={!view.note} onClick={() => { openPage(null); setMtab("note"); }}><I.INote />Заметка</button>
-            <button aria-current={!view.page && mtab === "board"} disabled={!view.board} onClick={() => { openPage(null); setMtab("board"); }}><I.IBoard />Доска</button>
+            <button aria-current={!view.page && mtab === "board"} disabled={!view.board} onClick={() => { openPage(null); setMtab("board"); }}>{boardItem?.isBase ? <><I.IBase />База</> : <><I.IBoard />Доска</>}</button>
             <button onClick={() => setPalette({ q: "" })}><I.ISearch />Поиск</button>
           </nav>
         )}
@@ -337,6 +364,7 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
 
       {palette && <Palette initial={palette.q} onClose={() => setPalette(null)} onNewBoard={() => newBoard()} />}
       {tplFor && <TemplateDialog onClose={() => setTplFor(null)} onPick={createBoardFromTemplate} />}
+      {baseFor && <NewBaseDialog onClose={() => setBaseFor(null)} onCreate={createBase} />}
       {importOpen && <ImportDialog onClose={() => setImportOpen(false)} />}
       {toastState && (
         <div className="toast" role="status">
@@ -369,6 +397,7 @@ function EmptyMain({ loaded }: { loaded: boolean }) {
         <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
           <button className="btn primary" onClick={() => void ws.newNote()}><I.IPlus width={16} />Новая заметка</button>
           <button className="btn" onClick={() => ws.newBoard()}><I.IBoard width={16} />Новая доска</button>
+          <button className="btn" onClick={() => ws.newBase()}><I.IBase width={16} />Новая база</button>
           <button className="btn" onClick={() => void ws.openDaily()}><I.ICalendar width={16} />Сегодня</button>
         </div>
       </div>

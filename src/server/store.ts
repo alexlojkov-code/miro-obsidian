@@ -1,4 +1,5 @@
 import "server-only";
+import { baseNoteIds } from "@/lib/base";
 import { and, eq, isNull, isNotNull, inArray, sql, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { BoardScene } from "@/db/schema";
@@ -15,7 +16,7 @@ export async function getTree(userId: string) {
     db.select({ id: folders.id, name: folders.name, parentId: folders.parentId }).from(folders).where(eq(folders.userId, userId)),
     db.select({ id: notes.id, title: notes.title, folderId: notes.folderId, pinned: notes.pinned, updatedAt: notes.updatedAt })
       .from(notes).where(and(eq(notes.userId, userId), isNull(notes.deletedAt))),
-    db.select({ id: boards.id, title: boards.title, folderId: boards.folderId, pinned: boards.pinned, updatedAt: boards.updatedAt })
+    db.select({ id: boards.id, title: boards.title, folderId: boards.folderId, pinned: boards.pinned, updatedAt: boards.updatedAt, isBase: sql<boolean>`coalesce(${boards.scene}->>'kind' = 'base', false)` })
       .from(boards).where(and(eq(boards.userId, userId), isNull(boards.deletedAt))),
   ]);
   return { folders: f, notes: n, boards: b };
@@ -165,6 +166,7 @@ export async function trashNote(userId: string, id: string) {
 const MAX_SCENE = 3_500_000;
 
 function boardNoteIds(scene: BoardScene) {
+  if (scene.kind === "base" && scene.base) return baseNoteIds(scene.base).slice(0, 1000);
   const ids = new Set<string>();
   for (const el of scene.elements as { type?: string; link?: string; isDeleted?: boolean }[]) {
     if (el?.type === "embeddable" && !el.isDeleted) {
@@ -230,6 +232,8 @@ export async function updateBoard(userId: string, id: string, input: {
     patch.title = t;
   }
   if (input.scene) {
+    // Холст не должен затереть базу, а база — холст.
+    if ((cur.scene.kind === "base") !== (input.scene.kind === "base")) throw new HttpError(409, "Это другой тип документа — обновите страницу");
     if (JSON.stringify(input.scene).length > MAX_SCENE) throw new HttpError(413, "Доска слишком большая — уберите часть картинок");
     patch.scene = input.scene;
     patch.version = cur.version + 1;
