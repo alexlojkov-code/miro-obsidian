@@ -199,7 +199,7 @@ a { color: var(--cobalt); }
 .cm-editor.cm-focused { outline: none; }
 .cm-editor .cm-scroller { font-family: var(--font-text), serif !important; line-height: 1.7; overflow: visible !important; }
 .cm-content { padding: 0 0 40px; caret-color: var(--cobalt); }
-.cm-line { padding: 0; }
+.cm-editor .cm-content .cm-line { padding: 0; }
 .cm-cursor { border-left-color: var(--cobalt) !important; border-left-width: 2px !important; }
 .cm-selectionBackground, .cm-focused .cm-selectionBackground { background: var(--cobalt-wash) !important; }
 .cm-placeholder { color: var(--ink-3); }
@@ -214,7 +214,25 @@ a { color: var(--cobalt); }
 .cm-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .88em; background: var(--chip); border-radius: 4px; padding: 1px 3px; }
 .cm-quote { color: var(--ink-2); font-style: italic; }
 .cm-url { color: var(--cobalt); }
-.cm-wikilink { color: var(--cobalt); border-bottom: 1px solid var(--cobalt-line); cursor: pointer; }
+.cm-wikilink { color: var(--cobalt); text-decoration: underline; text-decoration-color: var(--cobalt-line); text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; border-radius: 3px; transition: background-color .12s ease-out; }
+.cm-wikilink:hover { background: var(--cobalt-wash); text-decoration-color: var(--cobalt); }
+.cm-link { color: var(--cobalt); text-decoration: underline; text-decoration-color: var(--cobalt-line); text-underline-offset: 3px; cursor: pointer; }
+
+/* Живой просмотр: блоки без видимой разметки */
+.cm-editor { --li-w: 1.45em; }
+.cm-editor .cm-line.cm-hl { line-height: 1.3; letter-spacing: -.01em; }
+.cm-editor .cm-line.cm-hl-1 { padding-top: .45em; padding-bottom: .15em; }
+.cm-editor .cm-line.cm-hl-2 { padding-top: .35em; padding-bottom: .2em; }
+.cm-editor .cm-line.cm-hl-3, .cm-editor .cm-line.cm-hl-4, .cm-editor .cm-line.cm-hl-5, .cm-editor .cm-line.cm-hl-6 { padding-top: .3em; padding-bottom: .1em; }
+.cm-editor .cm-content > .cm-line.cm-hl:first-child { padding-top: 0; }
+.cm-editor .cm-line.cm-li { padding-left: calc(var(--li-w) * var(--lvl)); text-indent: calc(var(--li-w) * var(--lvl) * -1); }
+.cm-editor .cm-line.cm-li + .cm-line.cm-li { padding-top: .12em; }
+.cm-editor .cm-line.cm-li-task { --task-w: 1.45em; padding-left: calc(var(--li-w) * (var(--lvl) - 1) + var(--task-w)); text-indent: calc((var(--li-w) * (var(--lvl) - 1) + var(--task-w)) * -1); }
+.cm-li-task .cm-task { margin-right: calc(var(--task-w) - 15px - .25em); text-indent: 0; }
+.cm-li-mark { display: inline-block; text-indent: 0; text-align: right; padding-right: .5em; box-sizing: border-box; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.cm-li-mark.dot::after { content: ""; display: inline-block; width: .36em; height: .36em; border-radius: 50%; background: var(--cobalt); opacity: .75; vertical-align: .2em; }
+.cm-editor .cm-line.cm-bq { border-left: 3px solid var(--cobalt-line); padding-left: 14px; color: var(--ink-2); }
+.cm-hr { display: inline-block; width: 100%; height: 1px; background: var(--line); vertical-align: middle; }
 .cm-tag { color: var(--cobalt-ink); background: var(--chip); border-radius: 5px; padding: 0 4px; font-family: var(--font-ui), sans-serif; font-size: .85em; cursor: pointer; }
 .cm-task { display: inline-grid; place-items: center; width: 15px; height: 15px; border: 1.5px solid var(--ink-4); border-radius: 4px; vertical-align: -2px; margin-right: 2px; cursor: pointer; background: var(--sheet); }
 .cm-task.done { background: var(--cobalt); border-color: var(--cobalt); }
@@ -472,3 +490,10 @@ button.chip:hover { color: var(--cobalt-ink); }
 }
 .bt-m { display: none !important; }
 @media (max-width: 760px) { .bt-m { display: flex !important; } }
+
+/* Таблица в живом просмотре */
+.cm-table-w { padding: 4px 0 2px; cursor: text; overflow-x: auto; white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: auto; }
+.cm-table-w table { border-collapse: collapse; width: 100%; margin: 0; font-size: .94em; line-height: 1.5; }
+.cm-table-w th, .cm-table-w td { border: 1px solid var(--line); padding: 7px 11px; text-align: left; vertical-align: top; }
+.cm-table-w th { background: var(--chip); font-weight: 600; }
+.cm-table-w tr:hover td { background: color-mix(in srgb, var(--chip) 45%, transparent); }
