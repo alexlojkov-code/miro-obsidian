@@ -174,7 +174,7 @@ a { color: var(--cobalt); }
 .main { display: flex; min-width: 0; min-height: 0; position: relative; }
 .pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .pane.note { background: var(--sheet); }
-.pane.board { background: var(--paper); flex: 1; }
+.pane.board, .pane.graph { background: var(--paper); flex: 1; }
 .split { width: 7px; margin: 0 -3px; cursor: col-resize; position: relative; z-index: 5; flex: none; }
 .split::after { content: ""; position: absolute; inset: 0 3px; background: var(--line); transition: background-color .15s ease-out; }
 .split:hover::after, .split.drag::after { background: var(--cobalt); }
@@ -497,3 +497,73 @@ button.chip:hover { color: var(--cobalt-ink); }
 .cm-table-w th, .cm-table-w td { border: 1px solid var(--line); padding: 7px 11px; text-align: left; vertical-align: top; }
 .cm-table-w th { background: var(--chip); font-weight: 600; }
 .cm-table-w tr:hover td { background: color-mix(in srgb, var(--chip) 45%, transparent); }
+
+/* Граф: схема-дерево */
+.gt { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--paper); --gt-line: color-mix(in srgb, var(--ink-4) 55%, transparent); }
+.gt-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line-soft); }
+.gt-seg { display: inline-flex; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; padding: 2px; height: 34px; }
+.gt-seg button { border: 0; background: none; padding: 0 12px; border-radius: 6px; color: var(--ink-2); font-size: 13px; }
+.gt-seg button[aria-pressed="true"] { background: var(--cobalt-wash); color: var(--cobalt-ink); font-weight: 500; }
+.gt-root { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-3); }
+.gt-root select { height: 34px; max-width: 240px; padding: 0 8px; }
+.gt-search { height: 34px; width: 200px; }
+.gt-close { margin-left: auto; width: 34px; height: 34px; background: var(--sheet); border: 1px solid var(--line); }
+.gt-scroll { flex: 1; overflow: auto; padding: 32px 40px 64px; cursor: grab; }
+.gt-scroll.panning { cursor: grabbing; user-select: none; }
+.gt-note { color: var(--ink-3); font-size: 14px; }
+
+.gt-tree, .gt-tree ul { list-style: none; margin: 0; padding: 0; }
+.gt-tree { display: inline-flex; flex-direction: column; min-width: max-content; }
+.gt-tree li { position: relative; display: flex; align-items: center; }
+.gt-tree ul { position: relative; display: flex; flex-direction: column; padding-left: 44px; }
+.gt-tree ul::before { content: ""; position: absolute; left: 0; top: 50%; width: 44px; border-top: 1.5px solid var(--gt-line); }
+.gt-tree ul > li { padding: 4px 0 4px 22px; }
+.gt-tree ul > li::before { content: ""; position: absolute; left: 0; top: 50%; width: 22px; border-top: 1.5px solid var(--gt-line); }
+.gt-tree ul > li::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1.5px solid var(--gt-line); }
+.gt-tree ul > li:first-child::after { top: 50%; }
+.gt-tree ul > li:last-child::after { bottom: 50%; }
+.gt-tree ul > li:only-child::after { display: none; }
+
+.gt-item { position: relative; display: flex; align-items: center; }
+.gt-card { display: flex; align-items: center; max-width: 260px; background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 1px 2px rgba(20, 30, 60, .06); transition: border-color .12s ease-out; }
+.gt-card:hover { border-color: var(--cobalt-line); }
+.gt-open { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 7px 12px; border: 0; background: none; text-align: left; color: var(--ink); font: 500 13.5px/1.3 var(--font-ui), sans-serif; border-radius: 10px; }
+.gt-open svg { flex: none; color: var(--cobalt); }
+.gt-card.board .gt-open svg { color: var(--ok); }
+.gt-card.ghost { background: transparent; border-style: dashed; box-shadow: none; }
+.gt-card.ghost .gt-open { color: var(--ink-3); }
+.gt-card.ghost .gt-open svg { color: var(--ink-4); }
+.gt-card.root { background: var(--cobalt); border-color: var(--cobalt); }
+.gt-card.root .gt-open { color: var(--paper); font-size: 15px; font-weight: 600; padding: 10px 16px; }
+.gt-card.root .gt-open svg { color: var(--paper); }
+.gt-card.hit { outline: 2px solid var(--cobalt); outline-offset: 3px; }
+.gt-focus { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-right: 4px; border: 0; border-radius: 6px; background: none; color: var(--ink-4); opacity: 0; transition: opacity .12s ease-out; }
+.gt-focus:hover { background: var(--chip); color: var(--cobalt); }
+.gt-card:hover .gt-focus, .gt-focus:focus-visible { opacity: 1; }
+@media (hover: none) { .gt-focus { opacity: 1; } }
+.gt-group { display: flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: var(--chip); color: var(--ink-2); font: 600 12.5px var(--font-ui), sans-serif; white-space: nowrap; }
+.gt-group span { color: var(--ink-3); font-weight: 400; }
+.gt-toggle { position: absolute; right: -10px; top: 50%; transform: translateY(-50%); z-index: 1; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 10px; border: 1.5px solid var(--gt-line); background: var(--sheet); color: var(--ink-3); font: 600 10.5px/1 var(--font-ui), sans-serif; }
+.gt-toggle:hover { border-color: var(--cobalt); color: var(--cobalt); }
+.gt-rest { margin-top: 40px; max-width: 760px; }
+.gt-rest h3 { margin: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--ink-3); }
+.gt-rest div { display: flex; flex-wrap: wrap; gap: 6px; }
+
+@media (max-width: 760px) {
+  .gt-scroll { padding: 16px 12px 96px; cursor: auto; }
+  .gt-search { width: 100%; order: 3; }
+  .gt-root select { max-width: 180px; }
+  .gt-tree { display: block; min-width: 0; }
+  .gt-tree li { display: block; }
+  .gt-tree ul { padding-left: 24px; }
+  .gt-tree ul::before { display: none; }
+  .gt-tree ul > li { padding: 4px 0; }
+  .gt-tree ul > li::before { left: -12px; width: 12px; top: 22px; }
+  .gt-tree ul > li::after { left: -12px; top: 0; bottom: 0; }
+  .gt-tree ul > li:first-child::after { top: 0; }
+  .gt-tree ul > li:last-child::after { bottom: auto; height: 22px; }
+  .gt-tree ul > li:only-child::after { display: block; }
+  .gt-item { display: inline-flex; max-width: 100%; }
+  .gt-card { max-width: calc(100vw - 110px); }
+  .gt-toggle { position: static; transform: none; margin-left: 8px; }
+}

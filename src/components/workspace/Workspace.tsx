@@ -288,7 +288,7 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
         {isNarrow && sideOpen && <div className="side-scrim" onClick={() => setSideOpen(false)} />}
 
         <div className="main" ref={mainRef} data-mtab={mtab}>
-          {view.page === "graph" ? <div className="pane board"><GraphView /></div>
+          {view.page === "graph" ? <div className="pane graph"><GraphView /></div>
             : view.page === "trash" ? <TrashPage />
             : view.page === "tags" ? <TagsPage />
             : !view.note && !view.board ? <EmptyMain loaded={loaded} />
