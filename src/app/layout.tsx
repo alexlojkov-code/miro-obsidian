@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   title: "Miro/Obsidian",
   description: "Заметки со связями и бесконечные доски в одном месте",
   robots: { index: false, follow: false },
+  appleWebApp: { capable: true, title: "Miro/Obsidian", statusBarStyle: "default" },
 };
 export const viewport: Viewport = {
   width: "device-width", initialScale: 1, viewportFit: "cover",
