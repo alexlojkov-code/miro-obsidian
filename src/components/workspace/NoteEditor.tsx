@@ -5,7 +5,7 @@ import { api, ApiError, type Backlinks, type NoteT } from "./api";
 import { useWs } from "./Workspace";
 import { createEditor } from "./cm";
 import { renderNote, toggleTask } from "@/lib/render";
-import { normTitle, parseTags } from "@/lib/md";
+import { normTitle } from "@/lib/md";
 import { ItemMenu } from "./Sidebar";
 import * as I from "./icons";
 
@@ -154,7 +154,105 @@ export function NoteEditor({ id }: { id: string }) {
 
   const titleSet = useMemo(() => new Set(ws.tree.notes.map((n) => normTitle(n.title))), [ws.tree.notes]);
   const html = useMemo(() => (mode === "read" ? renderNote(content, (t) => titleSet.has(normTitle(t))) : ""), [mode, content, titleSet]);
-  const tags = useMemo(() => parseTags(content), [content]);
+  // Оглавление: заголовки вне блоков кода.
+  const headings = useMemo(() => {
+    const out: { line: number; level: number; text: string }[] = [];
+    let fence = false;
+    content.split("\n").forEach((l, i) => {
+      if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return; }
+      const m = !fence && /^(#{1,6})[ \t]+(.+?)[ \t#]*$/.exec(l);
+      if (m) out.push({ line: i + 1, level: m[1].length, text: m[2].replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/[*_`~]/g, "") });
+    });
+    return out;
+  }, [content]);
+  const minLevel = headings.reduce((m, h) => Math.min(m, h.level), 6);
+  const [activeH, setActiveH] = useState(-1);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const tocLock = useRef(0);
+
+  // Положение заголовка относительно области прокрутки — в обоих режимах.
+  const headingTop = useCallback((i: number) => {
+    const sc = scrollRef.current;
+    if (!sc) return null;
+    const base = sc.getBoundingClientRect().top;
+    if (mode === "edit") {
+      const v = viewRef.current;
+      const h = headings[i];
+      if (!v || !h || h.line > v.state.doc.lines) return null;
+      return v.lineBlockAt(v.state.doc.line(h.line).from).top + v.documentTop - base;
+    }
+    const el = sc.querySelectorAll(".reading h1, .reading h2, .reading h3, .reading h4, .reading h5, .reading h6")[i];
+    return el ? el.getBoundingClientRect().top - base : null;
+  }, [headings, mode]);
+
+  useEffect(() => {
+    const sc = scrollRef.current;
+    if (!sc || headings.length < 3) return;
+    const onScroll = () => {
+      if (Date.now() < tocLock.current) return; // только что выбрали пункт — не перебиваем
+      const atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4;
+      const line = atEnd ? sc.clientHeight * 0.75 : 96; // внизу страницы — последний видимый заголовок
+      let a = -1;
+      for (let i = 0; i < headings.length; i++) { const t = headingTop(i); if (t !== null && t <= line) a = i; }
+      setActiveH(a);
+    };
+    onScroll();
+    sc.addEventListener("scroll", onScroll, { passive: true });
+    return () => sc.removeEventListener("scroll", onScroll);
+  }, [headings, headingTop]);
+
+  function goHeading(i: number) {
+    const sc = scrollRef.current;
+    const t = headingTop(i);
+    if (!sc || t === null) return;
+    setActiveH(i);
+    tocLock.current = Date.now() + 900;
+    sc.scrollTo({ top: sc.scrollTop + t - 20, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
+
+  // Превью ссылки при наведении (только где есть мышь).
+  const [preview, setPreview] = useState<{ title: string; x: number; y: number; above: boolean; html: string; missing: boolean } | null>(null);
+  const previewCache = useRef(new Map<string, string>());
+  const hoverTimer = useRef(0);
+  const hideTimer = useRef(0);
+  const hoverEl = useRef<Element | null>(null);
+
+  function onScrollOver(e: React.MouseEvent) {
+    if (!matchMedia("(hover: hover)").matches) return;
+    const el = (e.target as HTMLElement).closest<HTMLElement>(".cm-wikilink, a.wikilink");
+    if (!el || el === hoverEl.current) return;
+    hoverEl.current = el;
+    clearTimeout(hoverTimer.current); clearTimeout(hideTimer.current);
+    const title = (el.dataset.wl ?? el.dataset.title ?? "").trim();
+    if (!title) return;
+    hoverTimer.current = window.setTimeout(async () => {
+      const r = el.getBoundingClientRect();
+      const above = r.bottom + 280 > innerHeight && r.top > 300;
+      const pos = { x: Math.min(r.left, innerWidth - 372), y: above ? r.top - 8 : r.bottom + 8, above };
+      const item = wsRef.current.tree.notes.find((n) => normTitle(n.title) === normTitle(title));
+      if (!item) { setPreview({ title, ...pos, html: "", missing: true }); return; }
+      let html = previewCache.current.get(item.id);
+      if (html === undefined) {
+        try {
+          const res = await api<{ note: NoteT }>(`/api/notes/${item.id}`);
+          // Начало заметки: первые строки, без длинного хвоста.
+          let text = res.note.content.slice(0, 900);
+          if (res.note.content.length > 900) text = text.slice(0, text.lastIndexOf("\n") > 300 ? text.lastIndexOf("\n") : 900);
+          html = text.trim() ? renderNote(text, (t) => titleSet.has(normTitle(t))) : "";
+          previewCache.current.set(item.id, html);
+        } catch { return; }
+      }
+      if (hoverEl.current === el) setPreview({ title: item.title, ...pos, html, missing: false });
+    }, 450);
+  }
+  function onScrollOut(e: React.MouseEvent) {
+    const to = e.relatedTarget as HTMLElement | null;
+    if (hoverEl.current && to && hoverEl.current.contains(to)) return;
+    hoverEl.current = null;
+    clearTimeout(hoverTimer.current);
+    hideTimer.current = window.setTimeout(() => setPreview(null), 180);
+  }
+  useEffect(() => () => { clearTimeout(hoverTimer.current); clearTimeout(hideTimer.current); }, []);
 
   const folderPath = useMemo(() => {
     const it = ws.tree.notes.find((n) => n.id === id);
@@ -213,7 +311,18 @@ export function NoteEditor({ id }: { id: string }) {
         <button className="icon-btn" aria-expanded={!!menu} aria-label="Действия с заметкой" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: Math.min(r.right - 210, innerWidth - 230), y: r.bottom + 4 }); }}><I.IMore /></button>
         <button className="icon-btn" onClick={ws.closeNote} title="Закрыть заметку" aria-label="Закрыть заметку"><I.IClose /></button>
       </div>
-      <div className="note-scroll">
+      <div className="note-scroll" ref={scrollRef} onMouseOver={onScrollOver} onMouseOut={onScrollOut} onScroll={() => setPreview(null)}>
+        {headings.length >= 3 && (
+          <div className="toc-anchor">
+            <nav className="toc" aria-label="Оглавление">
+              <div className="toc-h">Содержание</div>
+              {headings.map((h, i) => (
+                <button key={h.line} className={i === activeH ? "on" : ""} aria-current={i === activeH ? "location" : undefined}
+                  style={{ paddingLeft: 10 + (h.level - minLevel) * 12 }} onClick={() => goHeading(i)}>{h.text}</button>
+              ))}
+            </nav>
+          </div>
+        )}
         <div className="note-inner">
           {!note ? <div style={{ color: "var(--ink-4)", paddingTop: 20 }}>Открываю…</div> : <>
             {conflict && (
@@ -233,11 +342,6 @@ export function NoteEditor({ id }: { id: string }) {
                 ? <div className="reading" onClick={onReadingClick} dangerouslySetInnerHTML={{ __html: html }} />
                 : <div className="reading" style={{ color: "var(--ink-4)" }}>Пустая заметка. <button className="btn ghost sm" onClick={() => setModeSaved("edit")}>Начать писать</button></div>
             )}
-            {tags.length > 0 && (
-              <div className="tags-row" aria-label="Теги">
-                {tags.map((t) => <button key={t} className="chip" onClick={() => ws.openPalette("#" + t)}>#{t}</button>)}
-              </div>
-            )}
             <section className="backlinks" aria-label="Ссылаются сюда">
               <h2>Ссылаются сюда{backlinks ? `: ${backlinks.notes.length + backlinks.boards.length}` : ""}</h2>
               {backlinks && backlinks.notes.length + backlinks.boards.length === 0 && (
@@ -253,6 +357,15 @@ export function NoteEditor({ id }: { id: string }) {
           </>}
         </div>
       </div>
+      {preview && (
+        <div className={"link-preview" + (preview.above ? " above" : "")} style={{ left: preview.x, top: preview.y }}
+          onMouseEnter={() => clearTimeout(hideTimer.current)} onMouseLeave={() => { hideTimer.current = window.setTimeout(() => setPreview(null), 180); }}>
+          <button className="lp-title" onClick={() => { setPreview(null); void ws.resolveAndOpen(preview.title); }}>{preview.title}</button>
+          {preview.missing ? <p className="lp-empty">Такой заметки ещё нет. Щёлкните по ссылке, чтобы создать.</p>
+            : preview.html ? <div className="reading lp-body" dangerouslySetInnerHTML={{ __html: preview.html }} />
+            : <p className="lp-empty">Пустая заметка.</p>}
+        </div>
+      )}
       {menu && (
         <>
           <div style={{ position: "fixed", inset: 0, zIndex: 59 }} onClick={() => setMenu(null)} />

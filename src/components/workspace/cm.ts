@@ -2,11 +2,11 @@
 import { EditorSelection, EditorState, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { renderNote } from "@/lib/render";
 import { normTitle } from "@/lib/md";
-import { EditorView, ViewPlugin, Decoration, type DecorationSet, type ViewUpdate, WidgetType, keymap, placeholder, drawSelection } from "@codemirror/view";
+import { EditorView, ViewPlugin, Decoration, type DecorationSet, type ViewUpdate, WidgetType, keymap, placeholder, drawSelection, showTooltip, type Tooltip } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
-import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
 
@@ -162,7 +162,7 @@ const live = ViewPlugin.fromClass(class {
           const s = line.from + m.index! + m[1].length;
           // # внутри [[ссылки#раздела]] — не тег
           if (wl.some((x) => x.from <= s && x.to > s)) continue;
-          lineMarks.push({ from: s, to: s + m[2].length, deco: Decoration.mark({ class: "cm-tag", attributes: { "data-tag": m[2] } }) });
+          lineMarks.push({ from: s, to: s + m[2].length, deco: Decoration.mark({ class: "cm-tag", attributes: { "data-tag": m[2], "data-live": show ? "" : "1", title: show ? "⌘ или Ctrl + щелчок — все заметки с тегом" : "Все заметки с этим тегом" } }) });
         }
 
         // Строчная разметка: **жирный**, *курсив*, ~~зачёркнутый~~, `код`, [текст](адрес).
@@ -256,13 +256,146 @@ function tableField(exists: () => (t: string) => boolean) {
   ];
 }
 
-function wrap(mark: string) {
-  return (view: EditorView) => {
-    view.dispatch(view.state.changeByRange((r) => ({
-      changes: [{ from: r.from, insert: mark }, { from: r.to, insert: mark }],
-      range: EditorSelection.range(r.from + mark.length, r.to + mark.length),
-    })));
-    return true;
+/** Обернуть выделение разметкой или снять её, если она уже есть. */
+function toggleWrap(view: EditorView, open: string, close = open) {
+  const { state } = view;
+  view.dispatch(state.changeByRange((r) => {
+    const before = state.sliceDoc(r.from - open.length, r.from), after = state.sliceDoc(r.to, r.to + close.length);
+    // «*» внутри «**жирного**» — это не курсив
+    const doubled = open === "*" && (state.sliceDoc(r.from - 2, r.from) === "**" || state.sliceDoc(r.to, r.to + 2) === "**");
+    if (before === open && after === close && !doubled) {
+      return { changes: [{ from: r.from - open.length, to: r.from }, { from: r.to, to: r.to + close.length }], range: EditorSelection.range(r.from - open.length, r.to - open.length) };
+    }
+    const text = state.sliceDoc(r.from, r.to);
+    if (text.length >= open.length + close.length && text.startsWith(open) && text.endsWith(close)) {
+      return { changes: { from: r.from, to: r.to, insert: text.slice(open.length, text.length - close.length) }, range: EditorSelection.range(r.from, r.to - open.length - close.length) };
+    }
+    return { changes: [{ from: r.from, insert: open }, { from: r.to, insert: close }], range: EditorSelection.range(r.from + open.length, r.to + open.length) };
+  }));
+  view.focus();
+  return true;
+}
+
+const BLOCK = /^([ \t]*)(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+\[[ xX]\][ \t]+|[-*+][ \t]+|\d+[.)][ \t]+)?/;
+/** Поставить строкам выделения блочный префикс (заголовок, список…) или снять, если он уже такой. */
+function toggleLinePrefix(view: EditorView, prefix: string) {
+  const { state } = view;
+  const lines = new Set<number>();
+  for (const r of state.selection.ranges) for (let n = state.doc.lineAt(r.from).number; n <= state.doc.lineAt(r.to).number; n++) lines.add(n);
+  const all = [...lines].every((n) => state.doc.line(n).text.replace(/^[ \t]*/, "").startsWith(prefix));
+  const changes = [...lines].map((n) => {
+    const line = state.doc.line(n);
+    const m = BLOCK.exec(line.text)!;
+    return { from: line.from + m[1].length, to: line.from + m[0].length, insert: all ? "" : prefix };
+  });
+  view.dispatch({ changes });
+  view.focus();
+  return true;
+}
+
+/** Панель над выделенным текстом: жирный, курсив, зачёркнутый, код, ссылка, заголовок, список. */
+const BAR: { label: string; title: string; cls?: string; run: (v: EditorView) => boolean }[] = [
+  { label: "Ж", title: "Жирный (⌘B)", cls: "b", run: (v) => toggleWrap(v, "**") },
+  { label: "К", title: "Курсив (⌘I)", cls: "i", run: (v) => toggleWrap(v, "*") },
+  { label: "З", title: "Зачёркнутый", cls: "s", run: (v) => toggleWrap(v, "~~") },
+  { label: "‹›", title: "Код", cls: "c", run: (v) => toggleWrap(v, "`") },
+  { label: "[[ ]]", title: "Сделать ссылкой на заметку", cls: "l", run: (v) => toggleWrap(v, "[[", "]]") },
+  { label: "H", title: "Заголовок", cls: "h", run: (v) => toggleLinePrefix(v, "## ") },
+  { label: "•", title: "Список", cls: "u", run: (v) => toggleLinePrefix(v, "- ") },
+];
+function selectionBar(state: EditorState): readonly Tooltip[] {
+  const r = state.selection.main;
+  if (r.empty || state.selection.ranges.length > 1) return [];
+  const coarse = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+  return [{
+    pos: coarse ? r.to : r.from,
+    above: !coarse, // на телефоне сверху системное меню — ставим панель снизу
+    strictSide: false,
+    arrow: false,
+    create: (view) => {
+      const dom = document.createElement("div");
+      dom.className = "cm-selbar";
+      dom.setAttribute("role", "toolbar");
+      dom.setAttribute("aria-label", "Оформление текста");
+      for (const b of BAR) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = b.label;
+        btn.title = b.title;
+        btn.setAttribute("aria-label", b.title);
+        if (b.cls) btn.className = b.cls;
+        btn.addEventListener("mousedown", (e) => e.preventDefault()); // не терять выделение
+        btn.addEventListener("click", () => b.run(view));
+        dom.append(btn);
+      }
+      return { dom };
+    },
+  }];
+}
+const selBarField = StateField.define<readonly Tooltip[]>({
+  create: selectionBar,
+  update: (v, tr) => (tr.docChanged || tr.selection ? selectionBar(tr.state) : v),
+  provide: (f) => showTooltip.computeN([f], (st) => st.field(f)),
+});
+
+/** Меню по «/»: блоки без знания разметки. */
+type SlashItem = { label: string; detail: string; prefix?: string; insert?: (indent: string) => { text: string; sel: number; selEnd?: number }; after?: (v: EditorView) => void };
+const SLASH: SlashItem[] = [
+  { label: "Заголовок", detail: "##", prefix: "## " },
+  { label: "Заголовок крупный", detail: "#", prefix: "# " },
+  { label: "Подзаголовок", detail: "###", prefix: "### " },
+  { label: "Список", detail: "-", prefix: "- " },
+  { label: "Нумерованный список", detail: "1.", prefix: "1. " },
+  { label: "Задача", detail: "- [ ]", prefix: "- [ ] " },
+  { label: "Цитата", detail: ">", prefix: "> " },
+  { label: "Таблица", detail: "| |", insert: () => { const t = "| Колонка | Колонка |\n| --- | --- |\n|  |  |"; return { text: t, sel: 2, selEnd: 9 }; } },
+  { label: "Разделитель", detail: "---", insert: () => ({ text: "---\n", sel: 4 }) },
+  { label: "Код", detail: "```", insert: () => ({ text: "```\n\n```", sel: 4 }) },
+  { label: "Ссылка на заметку", detail: "[[ ]]", insert: () => ({ text: "[[]]", sel: 2 }), after: (v) => startCompletion(v) },
+];
+function slashApply(item: SlashItem) {
+  return (view: EditorView, _c: Completion, from: number, to: number) => {
+    const slash = from - 1;
+    const line = view.state.doc.lineAt(slash);
+    const lead = view.state.sliceDoc(line.from, slash);
+    // «/» в начале строки или сразу после маркера («- [ ] /…»): маркер заменяем выбранным блоком.
+    const lm = BLOCK.exec(lead)!;
+    const atStart = lm[0].length === lead.length;
+    const start = line.from + lm[1].length;
+    const prevLine = line.number > 1 ? view.state.doc.line(line.number - 1).text : "";
+    if (item.prefix) {
+      if (atStart) {
+        // Пустая строка или строка с текстом после «/»: префикс ставим в начало строки.
+        const m = BLOCK.exec(view.state.sliceDoc(to, line.to));
+        const restFrom = to + (m && !m[1].length ? m[0].length : 0);
+        view.dispatch({ changes: { from: start, to: restFrom, insert: item.prefix }, selection: { anchor: start + item.prefix.length } });
+      } else {
+        view.dispatch({ changes: { from: slash, to, insert: "\n" + item.prefix }, selection: { anchor: slash + 1 + item.prefix.length } });
+      }
+    } else if (item.insert) {
+      const ins = item.insert(lead);
+      // Таблице, разделителю и коду нужна пустая строка перед ними, иначе markdown прочитает их как продолжение абзаца.
+      // Ссылка — внутри строки, как есть; остальное — отдельным блоком.
+      const inline = item.label === "Ссылка на заметку";
+      const needGap = !inline && (atStart ? prevLine.trim() !== "" : true);
+      const pre = !needGap ? "" : atStart ? "\n" : "\n\n";
+      const from = atStart && !inline ? start : slash;
+      const at = from + pre.length;
+      view.dispatch({ changes: { from, to, insert: pre + ins.text }, selection: { anchor: at + ins.sel, head: at + (ins.selEnd ?? ins.sel) } });
+    }
+    view.focus();
+    item.after?.(view);
+  };
+}
+function slashSource(ctx: CompletionContext): CompletionResult | null {
+  const m = ctx.matchBefore(/(?:^|[\s(])\/[\p{L}\p{N}]*$/u);
+  if (!m) return null;
+  const slash = m.from + m.text.indexOf("/");
+  if (inCode(ctx.view!, slash)) return null;
+  return {
+    from: slash + 1,
+    options: SLASH.map((it, i) => ({ label: it.label, detail: it.detail, type: "slash", boost: -i, apply: slashApply(it) })),
+    validFor: /^[\p{L}\p{N}]*$/u,
   };
 }
 
@@ -311,14 +444,15 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: CmHooks): 
     syntaxHighlighting(style),
     closeBrackets(),
     highlightSelectionMatches(),
-    autocompletion({ override: [linkSource, tagSource], icons: false, activateOnTyping: true }),
-    placeholder("Начните писать… [[ — ссылка на заметку, # — тег"),
+    autocompletion({ override: [slashSource, linkSource, tagSource], icons: false, activateOnTyping: true }),
+    selBarField,
+    placeholder("Начните писать… / — меню блоков, [[ — ссылка на заметку, # — тег"),
     live,
     keymap.of([
       ...closeBracketsKeymap,
       ...completionKeymap,
-      { key: "Mod-b", run: wrap("**") },
-      { key: "Mod-i", run: wrap("*") },
+      { key: "Mod-b", run: (v) => toggleWrap(v, "**") },
+      { key: "Mod-i", run: (v) => toggleWrap(v, "*") },
       { key: "Tab", run: indentMore, shift: indentLess },
       ...searchKeymap,
       ...historyKeymap,
@@ -349,6 +483,8 @@ export function createEditor(parent: HTMLElement, doc: string, hooks: CmHooks): 
         }
         const lw = el.closest<HTMLElement>(".cm-wikilink");
         if (lw?.dataset.wl && lw.dataset.live === "1" && !e.shiftKey && e.button === 0) { e.preventDefault(); hooks.onOpenLink(lw.dataset.wl); return true; }
+        const lt = el.closest<HTMLElement>(".cm-tag");
+        if (lt?.dataset.tag && lt.dataset.live === "1" && !e.shiftKey && e.button === 0) { e.preventDefault(); hooks.onTag(lt.dataset.tag); return true; }
         const ln = el.closest<HTMLElement>(".cm-link");
         if (ln?.dataset.href && /^https?:\/\//i.test(ln.dataset.href) && e.button === 0 && !e.shiftKey) { e.preventDefault(); window.open(ln.dataset.href, "_blank", "noopener"); return true; }
         if (e.metaKey || e.ctrlKey) {
