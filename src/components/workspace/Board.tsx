@@ -13,6 +13,8 @@ import { STICKY_COLORS, TEMPLATES, type TemplateId } from "@/lib/templates";
 import { TemplateDialog } from "./TemplateDialog";
 import { noteIdFromUrl, noteUrl, NOTE_URL_PREFIX } from "@/lib/note-url";
 import * as I from "./icons";
+import { HistoryDialog } from "./History";
+import { ShareDialog } from "./Share";
 import { ContextBar, IList, PlusHandles, SectionsPanel, Toolbar, placeSticky, sectionAt, selectionOf, type Tool } from "./board/BoardUI";
 import { listSections, syncSections } from "./board/sections";
 import { runAction } from "./board/bridge";
@@ -74,6 +76,7 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
   const [err, setErr] = useState("");
   const [title, setTitle] = useState("");
   const [status, setStatus] = useState<"" | "dirty" | "saving" | "saved" | "error">("");
+  const [modal, setModal] = useState<"history" | "share" | null>(null);
   const [msg, setMsg] = useState<{ text: string; err?: boolean; actions?: { label: string; run: () => void }[] } | null>(null);
   const [notePicker, setNotePicker] = useState(false);
   const [tool, setTool] = useState("selection");
@@ -438,9 +441,13 @@ export function Board({ id, theme }: { id: string; theme: "light" | "dark" }) {
         <button className="btn sm ghost sec-toggle" aria-pressed={showSections} onClick={() => toggleSections(!showSections)} title="Список разделов доски">
           <IList width={16} height={16} />Разделы{sectionsCount ? <span className="count">{sectionsCount}</span> : null}
         </button>
+        <button className="icon-btn" onClick={() => setModal("history")} title="История версий" aria-label="История версий"><I.IHistory /></button>
+        <button className="icon-btn" onClick={() => setModal("share")} title="Поделиться ссылкой для просмотра" aria-label="Поделиться"><I.IShare /></button>
         <button className="icon-btn" onClick={() => void ws.remove("board", id, title)} title="В корзину" aria-label="Доску в корзину"><I.ITrash /></button>
         <button className="icon-btn" onClick={ws.closeBoard} title="Закрыть доску" aria-label="Закрыть доску"><I.IClose /></button>
       </div>
+      {modal === "history" && <HistoryDialog kind="board" id={id} title={title} flush={() => save()} onClose={() => setModal(null)} />}
+      {modal === "share" && <ShareDialog kind="board" id={id} title={title} what="доску" onClose={() => setModal(null)} />}
       <div className={"board-stage" + (show !== null ? " presenting" : "")} ref={hostRef} onDragOverCapture={onDragOver} onDropCapture={onDrop}>
         {!data ? <div className="empty-state">Открываю доску…</div> : (
           <div className={"board-host" + (styleOpen ? " show-style" : "")}>

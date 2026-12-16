@@ -8,6 +8,8 @@ import { renderNote, toggleTask } from "@/lib/render";
 import { normTitle } from "@/lib/md";
 import { ItemMenu } from "./Sidebar";
 import * as I from "./icons";
+import { HistoryDialog } from "./History";
+import { ShareDialog } from "./Share";
 
 type Status = "idle" | "dirty" | "saving" | "saved" | "error";
 
@@ -24,6 +26,7 @@ export function NoteEditor({ id }: { id: string }) {
   const [content, setContent] = useState("");
   const [title, setTitle] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [modal, setModal] = useState<"history" | "share" | null>(null);
 
   const viewRef = useRef<EditorView | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -371,12 +374,16 @@ export function NoteEditor({ id }: { id: string }) {
           <div style={{ position: "fixed", inset: 0, zIndex: 59 }} onClick={() => setMenu(null)} />
           <ItemMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={[
             { label: pinned ? "Открепить" : "Закрепить сверху", icon: <I.IPin />, run: async () => { setMenu(null); await api(`/api/notes/${id}`, { method: "PATCH", body: { pinned: !pinned } }); ws.patchItem("note", id, { pinned: !pinned }); } },
+            { label: "История версий", icon: <I.IHistory />, run: () => { setMenu(null); setModal("history"); } },
+            { label: "Поделиться ссылкой", icon: <I.IShare />, run: () => { setMenu(null); setModal("share"); } },
             { label: "Скопировать ссылку [[…]]", icon: <I.INote />, run: () => { setMenu(null); void navigator.clipboard?.writeText(`[[${title}]]`).then(() => ws.toast("Ссылка скопирована")); } },
             "-",
             { label: "В корзину", icon: <I.ITrash />, danger: true, run: () => { setMenu(null); void flush().then(() => ws.remove("note", id, title)); } },
           ]} />
         </>
       )}
+      {modal === "history" && <HistoryDialog kind="note" id={id} title={title} flush={() => flush()} onClose={() => setModal(null)} />}
+      {modal === "share" && <ShareDialog kind="note" id={id} title={title} what="заметку" onClose={() => setModal(null)} />}
     </>
   );
 }

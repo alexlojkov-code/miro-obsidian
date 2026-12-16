@@ -122,3 +122,28 @@ export const boardNotes = pgTable("board_notes", {
   boardId: text("board_id").notNull().references(() => boards.id, { onDelete: "cascade" }),
   noteId: text("note_id").notNull(),
 }, (t) => [primaryKey({ columns: [t.boardId, t.noteId] }), index("board_notes_note_idx").on(t.noteId)]);
+
+/**
+ * История версий: снимок заметки или доски/базы до правки.
+ * Новый снимок — не чаще раза в 10 минут на документ (см. store.snapshot), хранится ограниченное число.
+ */
+export const versions = pgTable("versions", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<"note" | "board">().notNull(),
+  docId: text("doc_id").notNull(),
+  title: text("title").notNull(),
+  data: jsonb("data").$type<{ content?: string; scene?: BoardScene }>().notNull(),
+  /** edit — до правки, restore — перед возвратом старой версии. */
+  reason: text("reason").$type<"edit" | "restore">().notNull().default("edit"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [index("versions_doc_idx").on(t.docId, t.createdAt)]);
+
+/** Ссылка «только просмотр»: кто угодно со ссылкой видит документ без входа. Отключить = удалить строку. */
+export const shares = pgTable("shares", {
+  token: text("token").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<"note" | "board">().notNull(),
+  docId: text("doc_id").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("shares_doc_uq").on(t.kind, t.docId)]);

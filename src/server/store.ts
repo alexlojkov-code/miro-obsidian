@@ -1,5 +1,6 @@
 import "server-only";
 import { baseNoteIds } from "@/lib/base";
+import { forgetDocs, snapshot } from "./history";
 import { and, eq, isNull, isNotNull, inArray, sql, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { BoardScene } from "@/db/schema";
@@ -130,6 +131,7 @@ export async function updateNote(userId: string, id: string, input: {
   }
   if (input.content !== undefined) patch.content = input.content;
   if (editsText) patch.version = cur.version + 1;
+  if (input.content !== undefined && input.content !== cur.content) await snapshot(userId, "note", id, cur.title, { content: cur.content });
   if (Object.keys(patch).length === 0) return { note: cur, renamedIn: 0 };
   patch.updatedAt = new Date();
 
@@ -237,6 +239,7 @@ export async function updateBoard(userId: string, id: string, input: {
     if (JSON.stringify(input.scene).length > MAX_SCENE) throw new HttpError(413, "Доска слишком большая — уберите часть картинок");
     patch.scene = input.scene;
     patch.version = cur.version + 1;
+    await snapshot(userId, "board", id, cur.title, { scene: cur.scene });
   }
   if (Object.keys(patch).length === 0) return { version: cur.version, title: cur.title };
   patch.updatedAt = new Date();
@@ -337,6 +340,12 @@ export async function restore(userId: string, kind: "note" | "board", id: string
 }
 
 export async function purge(userId: string, kind: "note" | "board" | "all", id?: string) {
+  // История и ссылки удаляемых навсегда документов уходят вместе с ними.
+  const gone = [
+    ...(kind === "all" || kind === "note" ? await db.select({ id: notes.id }).from(notes).where(and(eq(notes.userId, userId), isNotNull(notes.deletedAt), id && kind === "note" ? eq(notes.id, id) : undefined)) : []),
+    ...(kind === "all" || kind === "board" ? await db.select({ id: boards.id }).from(boards).where(and(eq(boards.userId, userId), isNotNull(boards.deletedAt), id && kind === "board" ? eq(boards.id, id) : undefined)) : []),
+  ].map((x) => x.id);
+  await forgetDocs(gone);
   if (kind === "all" || kind === "note") {
     await db.delete(notes).where(and(eq(notes.userId, userId), isNotNull(notes.deletedAt), id && kind === "note" ? eq(notes.id, id) : undefined));
   }
@@ -469,4 +478,22 @@ export async function importFiles(userId: string, items: { path: string; content
     } else skipped++;
   }
   return { notes: notesCount, boards: boardsCount, skipped };
+}
+
+// ─── Возврат старой версии ───
+
+export async function restoreVersion(userId: string, versionId: string) {
+  const { getVersion } = await import("./history");
+  const v = await getVersion(userId, versionId);
+  if (v.kind === "note") {
+    const cur = await ownedNote(userId, v.docId);
+    await snapshot(userId, "note", cur.id, cur.title, { content: cur.content }, "restore");
+    await updateNote(userId, cur.id, { content: v.data.content ?? "", version: cur.version });
+  } else {
+    const cur = await ownedBoard(userId, v.docId);
+    if (!v.data.scene || (cur.scene.kind === "base") !== (v.data.scene.kind === "base")) throw new HttpError(409, "Эту версию нельзя вернуть");
+    await snapshot(userId, "board", cur.id, cur.title, { scene: cur.scene }, "restore");
+    await updateBoard(userId, cur.id, { scene: v.data.scene, force: true });
+  }
+  return { kind: v.kind, id: v.docId };
 }

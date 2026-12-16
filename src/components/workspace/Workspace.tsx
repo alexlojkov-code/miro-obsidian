@@ -40,6 +40,8 @@ type Ctx = {
   openDaily: () => Promise<void>;
   remove: (kind: "note" | "board", id: string, title: string) => Promise<void>;
   toast: (text: string, action?: { label: string; run: () => void }) => void;
+  /** Перечитать открытый документ с сервера (после возврата версии). */
+  reloadDoc: (kind: "note" | "board") => void;
   openPalette: (q?: string) => void;
   /** Положить заметку карточкой на открытую доску (если доска открыта). */
   addNoteToBoard: (noteId: string) => void;
@@ -275,11 +277,14 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
     }
   };
 
+  const [rev, setRev] = useState({ note: 0, board: 0 });
+  const reloadDoc = useCallback((kind: "note" | "board") => setRev((r) => ({ ...r, [kind]: r[kind] + 1 })), []);
+
   const ctx: Ctx = useMemo(() => ({
-    tree, view, refresh, patchItem, openNote, openBoard, openPage, closeNote, closeBoard, resolveAndOpen,
+    tree, view, refresh, reloadDoc, patchItem, openNote, openBoard, openPage, closeNote, closeBoard, resolveAndOpen,
     newNote, newBoard, newBase, newFolder, openDaily, remove, toast, openPalette: (q = "") => setPalette({ q }),
     addNoteToBoard, registerBoardApi, isMobile,
-  }), [tree, view, refresh, patchItem, openNote, openBoard, openPage, closeNote, closeBoard, resolveAndOpen, newNote, newBoard, newBase, newFolder, openDaily, remove, toast, addNoteToBoard, registerBoardApi, isMobile]);
+  }), [tree, view, refresh, patchItem, openNote, openBoard, openPage, closeNote, closeBoard, resolveAndOpen, newNote, newBoard, newBase, newFolder, openDaily, remove, toast, addNoteToBoard, registerBoardApi, isMobile, reloadDoc]);
 
   const both = Boolean(view.note && view.board) && !view.page;
   // Заметка или доска удалены, а адрес на них ещё указывает — не показываем пустую панель.
@@ -318,7 +323,7 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
             : <>
               {view.note && (
                 <section className="pane note" style={both && !isMobile ? { width: `${splitPct}%`, flex: "none" } : { flex: 1 }} aria-label="Заметка">
-                  {noteExists ? <NoteEditor key={view.note} id={view.note} /> : <Gone kind="note" onClose={closeNote} />}
+                  {noteExists ? <NoteEditor key={view.note + ":" + rev.note} id={view.note} /> : <Gone kind="note" onClose={closeNote} />}
                 </section>
               )}
               {both && <div className={"split" + (dragging ? " drag" : "")} role="separator" aria-orientation="vertical" aria-label="Граница между заметкой и доской" aria-valuenow={Math.round(splitPct)} tabIndex={0} onPointerDown={onSplitDown} onKeyDown={onSplitKey} />}
@@ -327,8 +332,8 @@ export function Workspace({ user }: { user: { name: string; email: string } }) {
                   {/* Пока список не загружен, не знаем, база это или холст, — ничего не открываем. */}
                   {!loaded ? <div className="empty-state">Открываю…</div>
                     : !boardExists ? <Gone kind="board" onClose={closeBoard} />
-                    : boardItem?.isBase ? <Base key={view.board} id={view.board} />
-                    : <Board key={view.board} id={view.board} theme={theme} />}
+                    : boardItem?.isBase ? <Base key={view.board + ":" + rev.board} id={view.board} />
+                    : <Board key={view.board + ":" + rev.board} id={view.board} theme={theme} />}
                 </section>
               )}
             </>}

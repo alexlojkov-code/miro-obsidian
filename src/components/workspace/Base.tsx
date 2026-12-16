@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { useWs } from "./Workspace";
 import * as I from "./icons";
+import { HistoryDialog } from "./History";
+import { ShareDialog } from "./Share";
 import {
   BASE_TEMPLATES, FIELD_TYPES, LIMITS, OPTION_COLORS, baseToCsv, cellText, rid,
   type BaseData, type BaseTemplate, type CellValue, type Field, type FieldType, type Option, type Row, type ViewType,
@@ -52,6 +54,7 @@ export function Base({ id }: { id: string }) {
   const savedTitle = useRef("");
   const [err, setErr] = useState("");
   const [status, setStatus] = useState<"" | "dirty" | "saving" | "saved" | "error">("");
+  const [modal, setModal] = useState<"history" | "share" | null>(null);
   const [msg, setMsg] = useState<{ text: string; actions?: { label: string; run: () => void }[] } | null>(null);
   const [q, setQ] = useState("");
   const [openRow, setOpenRow] = useState<string | null>(null);
@@ -325,9 +328,13 @@ export function Base({ id }: { id: string }) {
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setTitle(savedTitle.current); e.currentTarget.blur(); } }} />
         <span className={"status" + (status === "error" ? " err" : "")} aria-live="polite">{statusLabel}</span>
         <button className="icon-btn" onClick={downloadCsv} title="Скачать CSV для Excel" aria-label="Скачать CSV"><I.IDownload /></button>
+        <button className="icon-btn" onClick={() => setModal("history")} title="История версий" aria-label="История версий"><I.IHistory /></button>
+        <button className="icon-btn" onClick={() => setModal("share")} title="Поделиться ссылкой для просмотра" aria-label="Поделиться"><I.IShare /></button>
         <button className="icon-btn" onClick={() => void ws.remove("board", id, title)} title="В корзину" aria-label="Базу в корзину"><I.ITrash /></button>
         <button className="icon-btn" onClick={ws.closeBoard} title="Закрыть базу" aria-label="Закрыть базу"><I.IClose /></button>
       </div>
+      {modal === "history" && <HistoryDialog kind="board" id={id} title={title} flush={() => { clearTimeout(timer.current); timer.current = 0; return save(); }} onClose={() => setModal(null)} />}
+      {modal === "share" && <ShareDialog kind="board" id={id} title={title} what="базу" onClose={() => setModal(null)} />}
       {!data ? <div className="empty-state">Открываю базу…</div> : (
         <div className="bs">
           <div className="bs-bar">
